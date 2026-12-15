@@ -1,0 +1,51 @@
+/* Only this dashboard, and only while the custom view is mounted. */
+.markdown-preview-view.masar-page:has(.masar-host) .markdown-preview-sizer {
+  max-width: 1540px !important;
+  padding: 0 !important;
+}
+.markdown-preview-view.masar-page:has(.masar-host)
+  .markdown-preview-sizer
+  > :is(
+    .el-h2,
+    .el-ul,
+    .el-p,
+    .el-ol,
+    .el-pre:not(:has(.masar-host)),
+    .mod-header,
+    .inline-title,
+    .metadata-container,
+    .mod-footer
+  ) {
+  display: none !important;
+}
+.markdown-preview-view.masar-page:has(.masar-host) {
+  padding: 8px !important;
+}
+.masar-page:has(.masar-host) .markdown-source-view .cm-content,
+.markdown-source-view.masar-page:has(.masar-host) .cm-sizer {
+  max-width: 1540px !important;
+}
+.masar-page .masar-host {
+  white-space: normal;
+  display: block;
+  direction: rtl;
+  min-width: 0;
+  user-select: auto;
+  -webkit-user-select: auto;
+  line-height: 1.5;
+}
+.masar-page .block-language-masar-board {
+  padding: 0 !important;
+  margin: 0 !important;
+  width: 100%;
+  white-space: normal;
+}
+.masar-page .block-language-masar-board .masar-host {
+  background: none;
+}
+.masar-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  direction: rtl;
+}
