@@ -1062,7 +1062,8 @@ const boardCSS =
   "\n\n/* Fit the dashboard to the note pane, including when Obsidian has a sidebar open. */\n#quick { width: 0; }\n.progress > span { flex-wrap: wrap; gap: 4px 12px; overflow-wrap: anywhere; }\n.pkey, .actions { flex-wrap: wrap; }\n.step > span { min-inline-size: 0; }\n.sheet { max-block-size: calc(var(--masar-visible-height, 100dvh) - 32px); }\n.overlay {\n  inset-block-start: var(--masar-visible-top, 0px);\n  inset-block-end: auto;\n  block-size: var(--masar-visible-height, 100dvh);\n}\n\n@container (max-width: 680px) {\n  .nav {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr);\n    gap: 4px;\n  }\n  .tabs {\n    display: grid;\n    grid-template-columns: repeat(6, minmax(0, 1fr));\n    max-width: none;\n    gap: 0;\n  }\n  .tabs button {\n    flex-direction: column;\n    gap: 4px;\n    min-width: 0;\n    min-height: 48px;\n    height: auto;\n    padding: 3px 2px 7px;\n    font-size: clamp(11px, 2.8cqi, 14px);\n    line-height: 1.35;\n    white-space: normal;\n    overflow-wrap: anywhere;\n  }\n  .tabs button[data-view] span,\n  .tabs button[data-view] svg { display: block; }\n  .tools { justify-content: flex-end; margin: 0; }\n  .tools button, #capture button, #capture .voiceStart {\n    width: 44px;\n    height: 44px;\n    flex-shrink: 0;\n  }\n  #filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; }\n  #filters > input { grid-column: 1 / -1; min-width: 0; width: 100%; }\n  #filters > button { min-width: 44px; min-height: 44px; }\n  #filters > select[hidden] + button { grid-column: 2; }\n  #areaTabs, #chips, .planTabs, .lanes {\n    min-width: 0;\n    max-width: 100%;\n    overscroll-behavior-inline: contain;\n  }\n  #chips button { flex-shrink: 0; }\n  .category, #chips button, .planTabs button { min-height: 44px; }\n  #categoryForm input { flex: 1 0 100%; min-width: 0; }\n  #categoryForm #areaConfirm { flex-basis: 100%; }\n  .focus-title { width: 100%; }\n  .range > div { max-width: 100%; }\n  .range button { min-height: 40px; }\n  .panel-title, .caption, .key { flex-wrap: wrap; }\n}\n@container (max-width: 400px) {\n  .dist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }\n  .donut { width: min(128px, 70%); justify-self: center; }\n  .legend button { min-height: 38px; }\n  .plot { overflow-x: auto; }\n  .bars { flex: 1 0 30px; }\n  .bars small { font-size: 11px; }\n  .monthgrid button { min-width: 0; gap: 0; padding: 2px; }\n}\n@container (max-width: 285px) {\n  .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 5px; }\n  .mast { flex-wrap: wrap; gap: 5px; }\n  .task:not(.card) { flex-wrap: wrap; gap: 0 6px; }\n  .task:not(.card) .row-body { flex-basis: 100%; }\n  .task:not(.card) .inline-state { margin-inline-start: auto; }\n}\n@media (max-width: 680px), (max-height: 480px) and (pointer: coarse) {\n  .overlay { align-items: end; padding: 0; }\n  .sheet {\n    width: 100%;\n    max-block-size: calc(var(--masar-visible-height, 100dvh) - 12px);\n    border-radius: 18px 18px 0 0;\n    padding-block-end: env(safe-area-inset-bottom);\n    scroll-padding-block: 58px 68px;\n  }\n  .sheet .panehead { padding: 6px 12px; }\n  .sheet .panehead button, .captureDialog .voiceStart { width: 44px; height: 44px; }\n  .sheet .edit, .sheet .viewdetail { padding: 13px; }\n  .sheet .actions > button, .captureDialog .actions > button { min-height: 44px; }\n}\n@media (max-width: 390px) {\n  .sheet .pair { grid-template-columns: minmax(0, 1fr); }\n}\n" +
   "\n/* Keep touch swipes in the dashboard while letting the web view scroll natively. */\n@media (any-pointer: coarse) {\n  main, .sheet { touch-action: pan-x pan-y pinch-zoom; }\n  .list { max-height: none; overflow: visible; overscroll-behavior: auto; }\n  .lanes, #chips, #areaTabs, .planTabs, .plot {\n    touch-action: pan-x pan-y pinch-zoom;\n    overscroll-behavior-inline: contain;\n    overscroll-behavior-block: auto;\n  }\n  .lanes { overflow-x: auto; overflow-y: hidden; scroll-snap-type: none; }\n  .lanes .card, .lanes .row-body {\n    cursor: pointer;\n    user-select: none;\n    -webkit-user-select: none;\n    -webkit-user-drag: none;\n  }\n}\n" +
   "\n#capture ::slotted(input.masar-entry) {\n  box-sizing: border-box;\n  flex: 1 1 0;\n  width: 0;\n  min-width: 0;\n  height: 39px;\n  margin: 0;\n  padding: 1px;\n  border: 0;\n  border-radius: 0;\n  background: #fff;\n  color: #122f35;\n  box-shadow: none;\n  font: 16px var(--ui);\n}\n.captureDialog ::slotted(textarea.masar-entry) {\n  box-sizing: border-box;\n  display: block;\n  width: 100%;\n  margin: 16px 0 0;\n  padding: 8px 10px;\n  border: 1px solid var(--line);\n  border-radius: 10px;\n  color: var(--ink);\n  background: var(--surface);\n  font: 16px/1.6 var(--ui);\n  resize: vertical;\n}\n" +
-  "\n@media (any-pointer: coarse) {\n  .overlay { backdrop-filter: none; }\n  .sheet {\n    color: var(--ink);\n    overflow-y: auto;\n    scroll-padding-block: 52px 12px;\n  }\n  .sheet .edit .actions { position: static; }\n}\n";
+  "\n@media (any-pointer: coarse) {\n  .overlay { backdrop-filter: none; }\n  .sheet {\n    color: var(--ink);\n    overflow-y: auto;\n    scroll-padding-block: 52px 12px;\n  }\n  .sheet .edit .actions { position: static; }\n}\n" +
+  "\n.capture-entrypoints {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 8px;\n}\n.capture-entrypoints button {\n  min-height: 46px;\n  border: 1px solid #fff8;\n  border-radius: 8px;\n  background: #f8faf9;\n  color: #193138;\n  font-weight: 650;\n}\n.capture-entrypoints button:first-child {\n  justify-content: space-between;\n  padding: 8px 12px;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: start;\n}\n.capture-entrypoints button:last-child { width: 46px; background: #e6f0eb; }\n.capture-entrypoints button:focus-visible { outline-color: #a0e6d6; }\n";
 const landscape = `<svg class="land" viewBox="0 0 450 200" preserveAspectRatio="xMinYMid slice" aria-hidden="true">
  <circle cx="103" cy="81" r="39" fill="#efc682"/><path d="M0 98Q43 32 132 91T278 86Q323 71 363 116L410 200H0Z" fill="#46847e"/><path d="M0 108Q73 111 148 67Q179 48 227 101T360 145L405 200H0Z" fill="#316e69"/><path d="M0 125Q58 63 161 123T356 109L450 200H0Z" fill="#205a59"/><path d="M0 139Q149 209 245 136T460 200H0Z" fill="#113f43"/>
  <path d="M241 206C293 154 57 175 95 128S211 126 179 69" fill="none" stroke="#b0eee0" stroke-width="2.3" stroke-dasharray="4 6" stroke-linecap="round"/><g fill="#fff7d7"><circle cx="179" cy="69" r="4"/><circle cx="106" cy="119" r="4"/><circle cx="150" cy="166" r="4"/><path d="M178 69V37h2v32z"/><path d="M180 38l23 6-23 8z"/></g><path d="M37 44q7-4 12 2q3-6 11-5m-5 19q5-4 9 1q2-5 9-5" fill="none" stroke="#bedad0" stroke-width="1.6" stroke-linecap="round"/>
@@ -1113,7 +1114,7 @@ function keepKeyboardFieldVisible(root, win) {
     win.removeEventListener("resize", onResize);
   };
 }
-function attachBoard(host, load, save, notify, startState = {}, media = null) {
+function attachBoard(host, load, save, notify, startState = {}, media = null, openCapture = null) {
   const doc = host.ownerDocument,
     win = doc.defaultView;
   const touchInput = win.matchMedia("(any-pointer: coarse)");
@@ -1122,7 +1123,11 @@ function attachBoard(host, load, save, notify, startState = {}, media = null) {
   <div class="mast"><div class="brand"><i>${icon("Route", 24)}</i>مسار <b>مهامي</b></div>
   <div class="day">${icon("CalendarDays", 17)}${fmt(new Date(), { weekday: "long", day: "numeric", month: "long" })}</div></div>
   <section class="hero">${landscape}<div class="hero-content"><div id="focus"></div>
-   <form id="capture">${icon("Plus", 21)}<slot name="quick"></slot>${micButton()}<button type="submit" aria-label="أضف للوارد">${icon("ArrowLeft", 20)}</button></form>${voicePanel()}</div></section>
+   ${openCapture ? `<div class="capture-entrypoints">
+     <button type="button" data-a="capture-text"><span>اكتب فكرة أو أملِها</span><span aria-hidden="true">+</span></button>
+     <button type="button" data-a="capture-audio" aria-label="ابدأ تسجيلًا صوتيًا">${icon("Mic", 20)}</button>
+   </div>` : ""}
+   <form id="capture" ${openCapture ? "hidden" : ""}>${icon("Plus", 21)}<slot name="quick"></slot>${micButton()}<button type="submit" aria-label="أضف للوارد">${icon("ArrowLeft", 20)}</button></form>${voicePanel()}</div></section>
   <section class="areaNav" aria-label="التصنيفات">
   <div class="areaHead"><strong>${icon("Tag", 15)} التصنيفات</strong><div><button data-a="area-edit" hidden>${icon("Pencil", 14)}تعديل التصنيف</button><button data-a="area-new">${icon("Plus", 16)}تصنيف جديد</button></div></div>
   <div id="areaTabs" role="group" aria-label="تصفية حسب التصنيف"></div>
@@ -1572,6 +1577,10 @@ function attachBoard(host, load, save, notify, startState = {}, media = null) {
       const node = e.target.closest("[data-a]");
       if (!node || busy) return;
       const { a, view, chip, to } = node.dataset;
+      if (a === "capture-text" || a === "capture-audio") {
+        openCapture?.(ui.area || "", a === "capture-audio");
+        return;
+      }
       if (
         e.detail > 0 &&
         ["view", "plan", "area", "open", "drill", "move", "edit", "days"].includes(a) &&
@@ -2061,6 +2070,7 @@ class RenderBoard extends MarkdownRenderChild {
       showNotice,
       {},
       this.plugin.media,
+      Platform.isMobile ? (area, voice) => new Capture(this.plugin, this.path, voice, area).open() : null,
     );
     this.plugin.views.add(this);
   }
@@ -2070,34 +2080,37 @@ class RenderBoard extends MarkdownRenderChild {
   }
 }
 class Capture extends Modal {
-  constructor(plugin, path, voice) {
+  constructor(plugin, path, voice, area = "") {
     super(plugin.app);
     this.plugin = plugin;
     this.path = path;
     this.voice = voice;
+    this.area = area;
   }
   onOpen() {
     const el = this.contentEl;
     el.dir = "rtl";
-    const host = el.createDiv();
-    const inner = host.attachShadow({ mode: "open" });
-    inner.innerHTML = `<style>${boardCSS}</style><section dir="rtl" class="captureDialog"><h2>التقط فكرة</h2><slot name="message"></slot><div class="actions">${micButton()}<button class="primary">أضف إلى الوارد</button></div>${voicePanel()}</section>`;
-    const area = el.ownerDocument.createElement("textarea");
-    area.className = "masar-entry";
-    area.slot = "message";
-    area.rows = 3;
-    area.placeholder = "اكتب أو أملِ من لوحة المفاتيح…";
-    area.setAttribute("aria-label", "نص الفكرة");
-    host.append(area);
-    if (Platform.isMobile) this.stopTrackingKeyboard = keepKeyboardFieldVisible(inner, el.ownerDocument.defaultView);
-    const button = inner.querySelector(".primary");
+    el.classList.add("masar-capture-modal");
+    this.setTitle("التقط فكرة");
+    el.innerHTML = `<textarea rows="4" aria-label="نص الفكرة" placeholder="اكتب أو أملِ من مايك لوحة المفاتيح…"></textarea>
+      <div class="masar-capture-actions">${micButton()}<button type="button" class="mod-cta">أضف إلى الوارد</button></div>
+      ${voicePanel()}`;
+    const area = el.querySelector("textarea");
+    if (this.area) {
+      const category = el.ownerDocument.createElement("p");
+      category.className = "masar-capture-category";
+      category.textContent = this.area;
+      el.prepend(category);
+    }
+    if (Platform.isMobile) this.stopTrackingKeyboard = keepKeyboardFieldVisible(el, el.ownerDocument.defaultView);
+    const button = el.querySelector(".mod-cta");
     const store = async (t) => {
       await this.plugin.save(this.path, null, t);
       showNotice("حُفظت في الوارد");
       this.close();
     };
-    this.recording = bindVoice(inner, this.plugin.media, {
-      create: () => voiceTask(area.value),
+    this.recording = bindVoice(el, this.plugin.media, {
+      create: () => voiceTask(area.value, this.area),
       store,
       report: showNotice,
       lock: (on) => {
@@ -2109,14 +2122,15 @@ class Capture extends Modal {
       if (!area.value.trim() || button.disabled) return;
       button.disabled = true;
       try {
-        await store(makeTask(latinDigits(area.value.trim())));
+        const [title, ...body] = latinDigits(area.value.trim()).split(/\r?\n/);
+        await store(makeTask(title, { area: this.area, note: body.join("\n").trim() }));
       } catch (e) {
         showNotice(e.message);
         button.disabled = false;
       }
     };
     area.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      if (!Platform.isMobile && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         button.click();
       }

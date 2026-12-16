@@ -61,3 +61,39 @@
   touch-action: pan-x pan-y pinch-zoom;
 }
 .masar-host { touch-action: pan-x pan-y pinch-zoom; }
+
+.masar-capture-modal {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.masar-capture-modal textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 112px;
+  padding: 12px;
+  resize: vertical;
+  font-size: 16px;
+  line-height: 1.65;
+  border-radius: 8px;
+}
+.masar-capture-modal .masar-capture-category {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}
+.masar-capture-modal .masar-capture-actions {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+}
+.masar-capture-modal button { min-height: 44px; }
+.masar-capture-modal .voicePanel:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.masar-capture-modal .voiceStatus { flex: 1 0 100%; }
+.masar-capture-modal .voicePanel [hidden] { display: none !important; }
