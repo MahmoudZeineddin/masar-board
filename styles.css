@@ -49,3 +49,8 @@
   z-index: 10000;
   direction: rtl;
 }
+
+.is-mobile .markdown-preview-view.masar-page:has(.masar-host) {
+  padding-left: max(4px, var(--safe-area-inset-left, 0px)) !important;
+  padding-right: max(4px, var(--safe-area-inset-right, 0px)) !important;
+}
