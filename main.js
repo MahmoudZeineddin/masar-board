@@ -1067,6 +1067,52 @@ const landscape = `<svg class="land" viewBox="0 0 450 200" preserveAspectRatio="
  <circle cx="103" cy="81" r="39" fill="#efc682"/><path d="M0 98Q43 32 132 91T278 86Q323 71 363 116L410 200H0Z" fill="#46847e"/><path d="M0 108Q73 111 148 67Q179 48 227 101T360 145L405 200H0Z" fill="#316e69"/><path d="M0 125Q58 63 161 123T356 109L450 200H0Z" fill="#205a59"/><path d="M0 139Q149 209 245 136T460 200H0Z" fill="#113f43"/>
  <path d="M241 206C293 154 57 175 95 128S211 126 179 69" fill="none" stroke="#b0eee0" stroke-width="2.3" stroke-dasharray="4 6" stroke-linecap="round"/><g fill="#fff7d7"><circle cx="179" cy="69" r="4"/><circle cx="106" cy="119" r="4"/><circle cx="150" cy="166" r="4"/><path d="M178 69V37h2v32z"/><path d="M180 38l23 6-23 8z"/></g><path d="M37 44q7-4 12 2q3-6 11-5m-5 19q5-4 9 1q2-5 9-5" fill="none" stroke="#bedad0" stroke-width="1.6" stroke-linecap="round"/>
 </svg>`;
+function keepKeyboardFieldVisible(root, win) {
+  const viewport = win.visualViewport;
+  const textFieldSelector = "textarea, input:not([type]), input[type=text], input[type=search], input[type=number]";
+  let field = null;
+  let timer;
+  const reveal = () => {
+    if (!field?.isConnected || !field.matches(":focus")) return;
+    const top = viewport?.offsetTop ?? 0;
+    const height = viewport?.height ?? win.innerHeight;
+    if (height <= 0) return;
+    const rect = field.getBoundingClientRect();
+    const visibleHeight = Math.min(rect.height, Math.max(0, height - 20));
+    if (rect.top < top + 8 || rect.top + visibleHeight > top + height - 8) {
+      field.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    }
+  };
+  const scheduleReveal = (delay) => {
+    win.clearTimeout(timer);
+    if (field) timer = win.setTimeout(reveal, delay);
+  };
+  const onFocus = (event) => {
+    const target = event.target;
+    if (target.matches?.(textFieldSelector)) {
+      field = target;
+      // Some Android keyboards scroll the WebView as their opening animation finishes.
+      scheduleReveal(350);
+    }
+  };
+  const onBlur = (event) => {
+    if (field !== event.target) return;
+    field = null;
+    win.clearTimeout(timer);
+  };
+  const onResize = () => scheduleReveal(120);
+  root.addEventListener("focusin", onFocus);
+  root.addEventListener("focusout", onBlur);
+  viewport?.addEventListener("resize", onResize);
+  win.addEventListener("resize", onResize);
+  return () => {
+    win.clearTimeout(timer);
+    root.removeEventListener("focusin", onFocus);
+    root.removeEventListener("focusout", onBlur);
+    viewport?.removeEventListener("resize", onResize);
+    win.removeEventListener("resize", onResize);
+  };
+}
 function attachBoard(host, load, save, notify, startState = {}, media = null) {
   const doc = host.ownerDocument,
     win = doc.defaultView;
@@ -1138,6 +1184,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null) {
     flashTimer,
     popup,
     poproot,
+    stopTrackingPopupKeyboard,
     stopTrackingViewport,
     returnFocus,
     dragged,
@@ -1199,6 +1246,8 @@ function attachBoard(host, load, save, notify, startState = {}, media = null) {
     if (!popup) return;
     stopTrackingViewport?.();
     stopTrackingViewport = null;
+    stopTrackingPopupKeyboard?.();
+    stopTrackingPopupKeyboard = null;
     popup.remove();
     popup = null;
     poproot = null;
@@ -1233,6 +1282,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null) {
         };
       }
       connect(poproot);
+      if (touchInput.matches) stopTrackingPopupKeyboard = keepKeyboardFieldVisible(poproot, win);
       poproot.querySelector(".overlay").addEventListener("click", (e) => {
         if (e.target === e.currentTarget && !ui.edit) close();
       });
@@ -1754,6 +1804,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null) {
     },
   });
   connect(shadow);
+  const stopTrackingKeyboard = touchInput.matches ? keepKeyboardFieldVisible(shadow, win) : null;
   quick.value = ui.quick || "";
   main.addEventListener("dragstart", (e) => {
     const el = e.target.closest('[draggable="true"]');
@@ -1808,6 +1859,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null) {
       stopped = true;
       win.clearInterval(timer);
       voice.dispose();
+      stopTrackingKeyboard?.();
       obs.disconnect();
       closePopup();
       win.clearTimeout(flashTimer);
@@ -2037,6 +2089,7 @@ class Capture extends Modal {
     area.placeholder = "اكتب أو أملِ من لوحة المفاتيح…";
     area.setAttribute("aria-label", "نص الفكرة");
     host.append(area);
+    if (Platform.isMobile) this.stopTrackingKeyboard = keepKeyboardFieldVisible(inner, el.ownerDocument.defaultView);
     const button = inner.querySelector(".primary");
     const store = async (t) => {
       await this.plugin.save(this.path, null, t);
@@ -2072,6 +2125,7 @@ class Capture extends Modal {
     else if (!Platform.isMobile) area.focus();
   }
   onClose() {
+    this.stopTrackingKeyboard?.();
     this.recording?.dispose();
     this.contentEl.empty();
   }
