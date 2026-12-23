@@ -321,6 +321,8 @@ function timeline(events, global = false) {
 function nextDate(t) {
   return [t.due, t.status === "waiting" ? t.follow : ""].filter(Boolean).sort()[0] || "";
 }
+// the trial import's "number in my task file" line is noise in the list
+const subsText = (t) => (t.note || "").replace(/^رقمها بمهامي: \d+\n?/, "").trim();
 function row(t, card = false, isSelected = false, draggable = card) {
   let d = nextDate(t),
     late = overdue(t) || (d && d < today() && t.status !== "done");
@@ -332,7 +334,8 @@ function row(t, card = false, isSelected = false, draggable = card) {
  <span class="meta">${audioPath(t.audio) ? `<span class="audio-label">${icon("AudioLines", 15)} صوت</span>` : ""}${t.area ? `<span>${icon("Folder", 13)}${esc(t.area)}</span>` : ""}
  ${d ? `<span class="${late ? "late" : ""}">${icon("CalendarDays", 13)}${d === t.follow ? "متابعة " : ""}${dateText(d)} ${d === t.due ? esc(t.time) : ""}${offsets(t).length ? icon("Bell", 13) : ""}</span>` : ""}
  ${last ? `<span>${icon("History", 13)}من ${states[last.from][0]}</span>` : ""}
- ${t.archived ? "مؤرشفة" : ""}</span></span>
+ ${t.archived ? "مؤرشفة" : ""}</span>
+ ${subsText(t) ? `<span class="notes" style="display:block;margin:6px 0 0;font-size:.92em">${esc(subsText(t))}</span>` : ""}</span>
  </button>
  <div class="inline-state">${badge(t.status)}${icon("ChevronDown", 13)}<select aria-label="تغيير حالة ${esc(t.title)}" data-switch="${t.id}">${choices(t.status)}</select></div>
  </article>`;
@@ -1121,7 +1124,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
   shadow.innerHTML = `<style>${boardCSS}</style><main dir="rtl" lang="ar-u-nu-latn">
   <div class="mast"><div class="brand"><i>${icon("Route", 24)}</i>مسار <b>مهامي</b></div>
-  <div class="day">${icon("CalendarDays", 17)}${fmt(new Date(), { weekday: "long", day: "numeric", month: "long" })}</div></div>
+  <div class="day">${icon("CalendarDays", 17)}${fmt(new Date(), { weekday: "long", day: "numeric", month: "long" })} · ${fmt(new Date(), { calendar: "islamic-umalqura", day: "numeric", month: "long", year: "numeric" })}</div></div>
   <section class="hero">${landscape}<div class="hero-content"><div id="focus"></div>
    ${openCapture ? `<div class="capture-entrypoints">
      <button type="button" data-a="capture-text"><span>اكتب فكرة أو أملِها</span><span aria-hidden="true">+</span></button>
