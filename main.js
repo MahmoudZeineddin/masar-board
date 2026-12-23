@@ -243,7 +243,7 @@ function updateNote(text, previous, next) {
 const marks = { ready: "جاهز", doing: "شغال", waiting: "مستني", later: "موقوفة" };
 const CANCELLED = "ملغاة",
   DONE_SECTION = "خلصت أو انلغت",
-  INBOX_SECTION = "الوارد";
+  INBOX_SECTION = "أفكار عابرة";
 const priorities = ["", "عادية", "مهمة", "عاجلة"];
 const extras = { next: "التالي", owner: "بانتظار", follow: "متابعة" };
 const TASK = /^(\d+\.|[-*]) \[([ xX])\] (.*)$/;
@@ -384,7 +384,7 @@ const noteLines = (note) =>
     .map((l) => "     " + (/^\s|^([-*+]|\d+\.) /.test(l) ? l : "- " + l));
 const subLine = (s) => "     - [" + (s.done ? "x" : " ") + "] " + oneLine(s.title);
 // Where a new or moved task goes: the top of a section that has sub-headings, else its end.
-function placeTask(lines, area, block) {
+function placeTask(lines, area, block, group = "") {
   const name = area || INBOX_SECTION;
   let head = lines.findIndex((l) => l.match(/^## (.+)$/)?.[1].trim() === name);
   if (head < 0) {
@@ -394,6 +394,18 @@ function placeTask(lines, area, block) {
     if (at < 0) at = lines.length;
     lines.splice(at, 0, "## " + name, "", ...block, "");
     return;
+  }
+  if (group) {
+    // A task captured into a sub-section goes to that sub-section's end.
+    let i = head + 1;
+    while (i < lines.length && !lines[i].startsWith("## ") && !(lines[i].startsWith("### ") && plain(lines[i].slice(4)) === group)) i++;
+    if (lines[i]?.startsWith("### ")) {
+      let e = i + 1;
+      while (e < lines.length && !lines[e].startsWith("##")) e++;
+      while (!lines[e - 1].trim()) e--;
+      lines.splice(e, 0, ...(e === i + 1 ? [""] : []), ...block);
+      return;
+    }
   }
   let end = head + 1,
     sub = -1;
@@ -425,7 +437,7 @@ function updateTasks(text, previous, next) {
       ...noteLines(t.note),
       ...(t.subtasks || []).map(subLine),
       ...(audioPath(t.audio) ? ["     - [[" + t.audio + "|تسجيل صوتي]]"] : []),
-    ]);
+    ], t.group);
     const saved = readTasks(lines.join(eol)).rows.filter((r) => r.t.title === plain(oneLine(t.title)));
     if (saved.length) next.id = saved.at(-1).t.id;
     return lines.join(eol);
@@ -2449,7 +2461,36 @@ class Capture extends Modal {
       <div class="masar-capture-actions">${micButton()}<button type="button" class="mod-cta">أضف إلى الوارد</button></div>
       ${voicePanel()}`;
     const area = el.querySelector("textarea");
-    if (this.area) {
+    // A task list can be filed at once; the default is the uncategorised ideas section.
+    let picker = null;
+    const where = () => {
+      const [name, group] = picker ? JSON.parse(picker.value) : [this.area, ""];
+      return group ? { area: name, group } : { area: name };
+    };
+    if (this.update === updateTasks) {
+      const make = (tag, props) => Object.assign(el.ownerDocument.createElement(tag), props);
+      const option = (name, group, text) => make("option", { value: JSON.stringify([name, group]), textContent: text });
+      picker = make("select", { className: "dropdown masar-capture-category" });
+      picker.setAttribute("aria-label", "التصنيف");
+      picker.style.width = "100%";
+      picker.append(option("", "", INBOX_SECTION + " (بدون تصنيف)"));
+      el.prepend(picker);
+      el.querySelector(".mod-cta").textContent = "أضف";
+      this.plugin.read(this.path).then((text) => {
+        const areas = new Map();
+        for (const { t } of readTasks(text).rows)
+          if (t.area) {
+            if (!areas.has(t.area)) areas.set(t.area, new Set());
+            if (t.group) areas.get(t.area).add(t.group);
+          }
+        for (const [name, groups] of areas) {
+          const box = make("optgroup", { label: name });
+          box.append(option(name, "", name + " (عام)"), ...Array.from(groups, (g) => option(name, g, name + " › " + g)));
+          picker.append(box);
+        }
+        if (areas.has(this.area)) picker.value = JSON.stringify([this.area, ""]);
+      }).catch(() => {});
+    } else if (this.area) {
       const category = el.ownerDocument.createElement("p");
       category.className = "masar-capture-category";
       category.textContent = this.area;
@@ -2459,11 +2500,11 @@ class Capture extends Modal {
     const button = el.querySelector(".mod-cta");
     const store = async (t) => {
       await this.plugin.save(this.path, null, t, this.update);
-      showNotice("حُفظت في الوارد");
+      showNotice("حُفظت في " + (picker ? t.area || INBOX_SECTION : "الوارد"));
       this.close();
     };
     this.recording = bindVoice(el, this.plugin.media, {
-      create: () => voiceTask(area.value, this.area),
+      create: () => ({ ...voiceTask(area.value, ""), ...where() }),
       store,
       report: showNotice,
       lock: (on) => {
@@ -2476,7 +2517,7 @@ class Capture extends Modal {
       button.disabled = true;
       try {
         const [title, ...body] = latinDigits(area.value.trim()).split(/\r?\n/);
-        await store(makeTask(title, { area: this.area, note: body.join("\n").trim() }));
+        await store(makeTask(title, { ...where(), note: body.join("\n").trim() }));
       } catch (e) {
         showNotice(e.message);
         button.disabled = false;
@@ -2500,6 +2541,7 @@ class Capture extends Modal {
 module.exports = class MasarBoard extends Plugin {
   async onload() {
     this.views = new Set();
+    this.data = (await this.loadData()) || {};
     const vault = this.app.vault;
     const folder = async (dir) => {
       if (!vault.getAbstractFileByPath(dir)) await vault.createFolder(dir);
@@ -2527,6 +2569,11 @@ module.exports = class MasarBoard extends Plugin {
     this.registerMarkdownCodeBlockProcessor("masar-board", (source, el, ctx) => {
       // "v1": the board's own records in this note. "file: <path>": a plain task list.
       const file = source.trim().match(/^file: (.+\.md)$/)?.[1];
+      // The first task-list board opened becomes where captures and the open command go.
+      if (file && !vault.getFileByPath(this.data.board || "")) {
+        this.data.board = ctx.sourcePath;
+        this.saveData(this.data);
+      }
       if (source.trim() === "v1" || file)
         ctx.addChild(new RenderBoard(el, this, file || ctx.sourcePath, !!file));
     });
@@ -2536,18 +2583,25 @@ module.exports = class MasarBoard extends Plugin {
       else readBoard(await this.read(f.path));
       return f;
     };
+    const target = async () => {
+      const board = vault.getFileByPath(this.data.board || "");
+      const file = board && (await vault.cachedRead(board)).match(/^file: (.+\.md)\s*$/m)?.[1];
+      if (file && vault.getFileByPath(file)) return { note: board, path: file, update: updateTasks };
+      const note = await ensure();
+      return { note, path: note.path, update: updateNote };
+    };
     const capture = async (voice = false) => {
       try {
-        const file = await ensure();
-        new Capture(this, file.path, voice).open();
+        const { path, update } = await target();
+        new Capture(this, path, voice, "", update).open();
       } catch {
         showNotice("تعذّر فتح اللوحة. تحقق من اسم الملف ومزامنته دون استبدال بياناتك.");
       }
     };
     const open = async () => {
       try {
-        const f = await ensure();
-        await this.app.workspace.getLeaf(false).openFile(f, { state: { mode: "preview" } });
+        const { note } = await target();
+        await this.app.workspace.getLeaf(false).openFile(note, { state: { mode: "preview" } });
       } catch {
         showNotice("راجع ملف وارد الجوال. لا يتم استبدال ملاحظة موجودة.");
       }
@@ -2558,7 +2612,7 @@ module.exports = class MasarBoard extends Plugin {
     this.addRibbonIcon("list-plus", "التقط فكرة", () => capture());
     this.registerObsidianProtocolHandler("masar", (opts) => {
       // External links can only show a prompt or open an existing board.
-      if (!vault.getFileByPath(fileName)) return showNotice("افتح لوحة المهام من قائمة الأوامر أولًا.");
+      if (!vault.getFileByPath(this.data.board || "") && !vault.getFileByPath(fileName)) return showNotice("افتح لوحة المهام من قائمة الأوامر أولًا.");
       if (opts.mode === "board") open();
       else capture();
     });

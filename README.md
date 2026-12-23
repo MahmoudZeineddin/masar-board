@@ -2,7 +2,7 @@
 
 An Arabic task board inside an Obsidian note. Capture an idea, set the next step, and follow a task from the inbox to done. Tasks, categories and history stay in your vault. The interface is Arabic and right to left, with 0-9 digits.
 
-**Version 1.2.1** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
+**Version 1.3.0** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
 
 ## Install (phone or desktop)
 
@@ -53,11 +53,13 @@ How the list is read:
 | Other indented lines | Notes |
 
 - The board rewrites only the lines of the task you change.
-- A new task gets the next number and goes into the chosen category, or into an inbox section.
+- A new task gets the next number and goes into the chosen category, or into the `## أفكار عابرة` (passing ideas) section as uncategorised.
 - Categories are the headings: add or rename them in the file.
 - Alerts, repeats and habits are not available for a task list, and it keeps no status history.
 
 ## Quick access
+
+After you have opened a task-list board once, the capture commands, the ribbon button and the links below write into that list. The capture window lets you pick a category and sub-section, or leave the idea uncategorised. The open command then opens that board. Without such a board they use the inbox note.
 
 | You want | Obsidian command |
 |---|---|
