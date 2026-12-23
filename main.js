@@ -740,7 +740,7 @@ const palettes = [
   ["BookOpen", "#227961"],
   ["GraduationCap", "#9a60b5"],
 ];
-const mapCSS = "\n.map { display: flex; gap: 10px; overflow-x: auto; align-items: flex-start; padding: 4px 0 10px; }\n.mapcard { flex: 0 0 min(84%, 300px); box-sizing: border-box; max-height: 70vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--accent); border-radius: var(--radius); padding: 0 10px 8px; }\n.mapcard h3 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 0 -10px; padding: 10px; font-size: 15px; background: var(--surface); color: var(--accent); }\n.mapcard h3 span { flex: 1; color: var(--ink); }\n.mapcard h4 { margin: 12px 0 6px; font-size: 12px; color: var(--muted); }\n.mapcard .mapitem { display: block; width: 100%; box-sizing: border-box; height: auto; min-height: 36px; margin: 0 0 5px; padding: 7px 10px; text-align: right; white-space: normal; font: inherit; font-size: 13px; line-height: 1.55; color: var(--ink); background: var(--soft); border: 0; border-radius: 8px; }\n.mapcard .mapitem.doing { border-right: 3px solid var(--brand); }\n.mapcard .mapitem.done { opacity: .55; text-decoration: line-through; }\n";
+const mapCSS = "\n.mindmap { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font-family: var(--ui); padding-top: env(safe-area-inset-top); }\n.mapbar, .mapsecs { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; flex: none; }\n.mapbar button, .mapsecs button { flex: none; white-space: nowrap; min-height: 40px; min-width: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }\n.mapsecs button[aria-pressed=true] { background: var(--brand); border-color: var(--brand); color: #fff; }\n.canvas { flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; padding: 20px; border-top: 1px solid var(--line); }\n.canvas > .branch { width: max-content; margin-inline: auto; }\n.leaves { display: grid; grid-template-columns: repeat(var(--cols), 220px); gap: 6px; padding: 6px; border: 1px dashed var(--accent, var(--brand)); border-radius: 12px; }\n.branch { display: flex; align-items: center; position: relative; }\n.kids { display: flex; flex-direction: column; position: relative; margin-inline-start: 24px; }\n.kids::before { content: \"\"; position: absolute; top: 50%; inset-inline-start: -24px; width: 24px; border-top: 2px solid var(--accent, var(--brand)); }\n.kids > .branch { padding-block: 3px; padding-inline-start: 18px; }\n.kids > .branch::before { content: \"\"; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; border-inline-start: 2px solid var(--accent, var(--brand)); }\n.kids > .branch:first-child::before { top: 50%; }\n.kids > .branch:last-child::before { bottom: 50%; }\n.kids > .branch::after { content: \"\"; position: absolute; inset-inline-start: 0; top: 50%; width: 18px; border-top: 2px solid var(--accent, var(--brand)); }\n.node { direction: rtl; flex: none; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; text-align: right; white-space: nowrap; padding: 7px 12px; border: 2px solid var(--accent, var(--brand)); border-radius: 10px; background: var(--surface); color: var(--ink); cursor: pointer; }\n.node.root { background: var(--brand); color: #fff; font-size: 22px; font-weight: 700; cursor: default; }\n.node.cat { background: var(--accent); color: #fff; font-size: 17px; font-weight: 700; }\n.node.sub { font-weight: 700; }\n.node.leaf { width: 100%; white-space: normal; border-width: 1px; font-size: 13px; }\n.node.leaf.doing { border-width: 3px; }\n.node.leaf.done { opacity: .55; text-decoration: line-through; }\n";
 function areaTabs(names, tasks, chosen, archived) {
   const rows = tasks.filter((t) => !!t.archived === archived);
   return [null, ...names, ""]
@@ -1424,7 +1424,7 @@ function attachBoard(
     win = doc.defaultView;
   const touchInput = win.matchMedia("(any-pointer: coarse)");
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `<style>${boardCSS}${mapCSS}</style><main dir="rtl" lang="ar-u-nu-latn">
+  shadow.innerHTML = `<style>${boardCSS}</style><main dir="rtl" lang="ar-u-nu-latn">
   <div class="mast"><div class="brand"><i>${icon("Route", 24)}</i>مسار <b>مهامي</b></div>
   <div class="day"></div></div>
   <div id="conflicts" role="alert" hidden></div>
@@ -1687,7 +1687,7 @@ function attachBoard(
     c.scrollLeft = scroll;
     const rows = all.filter((t) => ui.filter === "all" || ui.filter === t.status);
     const grouped = format.file && ui.area && ui.view === "list";
-    if (grouped || (format.file && ui.view === "map")) rows.sort((a, b) => a.groupAt - b.groupAt);
+    if (grouped) rows.sort((a, b) => a.groupAt - b.groupAt);
     const pageKey = [ui.view, ui.area, ui.filter, ui.q, ui.sort].join("|");
     if (pageKey !== ui.pageKey) Object.assign(ui, { pageKey, limit: 50 });
     const paged = (list, draw) =>
@@ -1730,26 +1730,6 @@ function attachBoard(
       tick();
     } else if (!rows.length && ui.view !== "board") {
       container.innerHTML = `<div class="empty">${icon("Inbox", 30)}<b>${ui.q || ui.area ? "لا نتائج مطابقة" : ui.view === "archive" ? "الأرشيف فارغ" : "لا مهام هنا"}</b><button data-a="clear">عرض كل المهام</button></div>`;
-    } else if (ui.view === "map") {
-      // All categories side by side, like a canvas: swipe sideways, each card scrolls on its own.
-      const left = $(".map")?.scrollLeft || 0;
-      const tops = new Map([...container.querySelectorAll(".mapcard")].map((c) => [c.dataset.area, c.scrollTop]));
-      container.innerHTML = `<div class="map">${[...areas, ""]
-        .map((name, i) => {
-          const list = rows.filter((t) => (t.area || "") === name);
-          if (!list.length) return "";
-          const [svg, tint] = areaStyles.get(name) || palettes[i % palettes.length];
-          return `<section class="mapcard" data-area="${esc(name)}" style="--accent:${tint}"><h3>${icon(svg, 16)}<span>${esc(name || "أفكار عابرة")}</span><b>${count(list.length)}</b></h3>${list
-            .map(
-              (t, j) =>
-                (t.group && t.group !== list[j - 1]?.group ? `<h4>${esc(t.group)}</h4>` : "") +
-                `<button type="button" class="mapitem ${t.status}" data-a="open" data-id="${t.id}">${esc(t.title)}</button>`,
-            )
-            .join("")}</section>`;
-        })
-        .join("")}</div>`;
-      $(".map").scrollLeft = left;
-      for (const c of container.querySelectorAll(".mapcard")) c.scrollTop = tops.get(c.dataset.area) || 0;
     } else if (ui.view === "board") {
       container.innerHTML = `<div class="lanes">${order
         .map((k) => {
@@ -1768,6 +1748,7 @@ function attachBoard(
       container.innerHTML = `<div class="columns ${split ? "split" : ""}"><div class="list">${paged(rows, (t, i) => subhead(t, i) + row(t, false, split && ui.id === t.id))}</div>${split ? `<aside>${detail(selected() || rows[0], false, false, media)}</aside>` : ""}</div>`;
     }
     if ($(".list")) $(".list").scrollTop = lastList;
+    drawMap();
     if (!ui.edit || !poproot) showPane();
   }
   function open(id, force = false) {
@@ -1902,6 +1883,174 @@ function attachBoard(
       busy = false;
     }
   }
+  // The mind map: everything joined to one root, or one category on its own. It is a page over
+  // the note, reading the same tasks and editing them through the same drawer.
+  let mapEl = null,
+    maproot = null;
+  const mapState = { section: null, closed: new Set(), zoom: 0 };
+  const mapName = (name) => name || "أفكار عابرة";
+  const mapData = () => {
+    const live = tasks.filter((t) => !t.archived).sort((a, b) => (a.groupAt || 0) - (b.groupAt || 0));
+    const all = [...categories, ""];
+    return { live, all, names: all.filter((n) => live.some((t) => (t.area || "") === n)) };
+  };
+  function closeMap() {
+    mapEl?.remove();
+    mapEl = maproot = null;
+  }
+  function drawMap() {
+    if (!maproot) return;
+    const { live, all, names } = mapData(),
+      box = maproot.querySelector(".canvas"),
+      left = box.scrollLeft,
+      top = box.scrollTop;
+    if (mapState.section !== null && !names.includes(mapState.section)) mapState.section = null;
+    // The tasks of one (sub-)category sit in a grid, so the whole map stays near the screen's shape.
+    const leaves = (items) =>
+      items.length
+        ? `<div class="branch"><div class="leaves" style="--cols:${Math.min(4, Math.ceil(items.length / 3))}">${items.map((t) => `<button type="button" class="node leaf ${t.status}" data-a="open" data-id="${t.id}">${esc(t.title)}</button>`).join("")}</div></div>`
+        : "";
+    const branch = (key, name, n, kind, kids, tint = "") => {
+      const shut = mapState.closed.has(key);
+      return `<div class="branch"${tint ? ` style="--accent:${tint}"` : ""}><button type="button" class="node ${kind}" data-a="fold" data-key="${esc(key)}" aria-expanded="${!shut}">${esc(name)} <b>${count(n)}</b>${shut ? " ＋" : ""}</button>${shut ? "" : `<div class="kids">${kids()}</div>`}</div>`;
+    };
+    const section = (name) => {
+      const list = live.filter((t) => (t.area || "") === name),
+        tint = (areaStyles.get(name) || palettes[all.indexOf(name) % palettes.length])[1];
+      return branch(name, mapName(name), list.length, "cat", () =>
+        [...new Set(list.map((t) => t.group || ""))]
+          .map((g) => {
+            const items = list.filter((t) => (t.group || "") === g);
+            return g ? branch(name + "/" + g, g, items.length, "sub", () => leaves(items)) : leaves(items);
+          })
+          .join(""), tint);
+    };
+    // The whole map: the root in the middle, half the tasks on each side. dir=ltr mirrors a side.
+    // A sub-category costs about as much height as a few tasks.
+    const weights = names.map((name) => {
+        const list = live.filter((t) => (t.area || "") === name);
+        return list.length + 4 * new Set(list.map((t) => t.group || "")).size;
+      }),
+      total = weights.reduce((a, b) => a + b, 0);
+    let half = 0,
+      seen = 0;
+    while (half < names.length && seen + weights[half] / 2 < total / 2) seen += weights[half++];
+    const side = (list, dir) => `<div class="kids" dir="${dir}">${list.map(section).join("")}</div>`;
+    box.innerHTML =
+      mapState.section === null
+        ? `<div class="branch">${side(names.slice(0, half), "ltr")}<span class="node root">مهامي <b>${count(live.length)}</b></span>${side(names.slice(half), "rtl")}</div>`
+        : section(mapState.section);
+    box.firstElementChild.style.zoom = mapState.zoom;
+    box.scrollLeft = left;
+    box.scrollTop = top;
+    const button = (a, label, extra = "") => `<button type="button" data-a="${a}" ${extra}>${label}</button>`;
+    maproot.querySelector(".mapbar").innerHTML =
+      button("mapclose", "✕ إغلاق") +
+      button("zoom", "−", 'data-step="0.8" aria-label="تبعيد"') +
+      button("zoom", "＋", 'data-step="1.25" aria-label="تقريب"') +
+      button("fit", "كلها بالشاشة") +
+      button("foldall", mapState.closed.size ? "افتح الكل" : "اطوِ المهام") +
+      (openCapture ? button("mapadd", "＋ مهمة") : "");
+    const secs = maproot.querySelector(".mapsecs"),
+      offset = secs.scrollLeft;
+    secs.innerHTML = [null, ...names]
+      .map((n, i) => button("sec", n === null ? "الخارطة الكاملة" : esc(mapName(n)), `data-i="${i - 1}" aria-pressed="${mapState.section === n}"`))
+      .join("");
+    secs.scrollLeft = offset;
+  }
+  // Zoom around a point of the map (the middle by default). Right-to-left: scrollLeft runs negative.
+  function zoomMap(next, x, y) {
+    const box = maproot.querySelector(".canvas"),
+      r = box.getBoundingClientRect(),
+      old = mapState.zoom;
+    x ??= r.width / 2;
+    y ??= r.height / 2;
+    mapState.zoom = Math.min(2, Math.max(0.05, next));
+    const fromRight = -box.scrollLeft + r.width - x,
+      fromTop = box.scrollTop + y,
+      grow = mapState.zoom / old;
+    box.firstElementChild.style.zoom = mapState.zoom;
+    box.scrollLeft = -(fromRight * grow - (r.width - x));
+    box.scrollTop = fromTop * grow - y;
+  }
+  const homeMap = () =>
+    maproot
+      .querySelector(mapState.section === null ? ".node.root" : ".node")
+      .scrollIntoView({ block: "center", inline: mapState.section === null ? "center" : "start" });
+  function openMap() {
+    if (mapEl) return;
+    mapEl = doc.createElement("div");
+    mapEl.className = "masar-overlay";
+    mapEl.style.zIndex = "45"; // under Obsidian's own dialogs and notices
+    doc.body.append(mapEl);
+    maproot = mapEl.attachShadow({ mode: "open" });
+    maproot.innerHTML = `<style>${boardCSS}${mapCSS}</style><div class="mindmap" dir="rtl" lang="ar-u-nu-latn"><div class="mapbar"></div><div class="mapsecs"></div><div class="canvas" tabindex="-1"></div></div>`;
+    connect(maproot);
+    const box = maproot.querySelector(".canvas");
+    const at = (x, y) => {
+      const r = box.getBoundingClientRect();
+      return [x - r.left, y - r.top];
+    };
+    const spread = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    let pinch = null;
+    box.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) pinch = { d: spread(e.touches), z: mapState.zoom };
+    }, { passive: true });
+    box.addEventListener("touchmove", (e) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const [a, b] = e.touches;
+      zoomMap((pinch.z * spread(e.touches)) / pinch.d, ...at((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2));
+    }, { passive: false });
+    box.addEventListener("touchend", () => (pinch = null));
+    box.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      zoomMap(mapState.zoom * Math.exp(-e.deltaY / 200), ...at(e.clientX, e.clientY));
+    }, { passive: false });
+    // Touches must not reach Obsidian's own swipe gestures.
+    for (const type of ["touchstart", "touchmove", "touchend"]) mapEl.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+    mapState.zoom ||= win.innerWidth < 600 ? 0.6 : 0.8;
+    drawMap();
+    homeMap();
+    box.focus({ preventScroll: true });
+  }
+  function mapAction(a, node) {
+    const box = maproot.querySelector(".canvas");
+    if (a === "mapclose") return closeMap();
+    if (a === "zoom") return zoomMap(mapState.zoom * Number(node.dataset.step));
+    if (a === "fit") {
+      // Twice: borders and line heights do not shrink exactly with the zoom.
+      for (let i = 0; i < 2; i++) {
+        const size = box.firstElementChild.getBoundingClientRect(),
+          r = box.getBoundingClientRect();
+        zoomMap(mapState.zoom * Math.min((r.width - 40) / size.width, (r.height - 40) / size.height));
+      }
+      return homeMap();
+    }
+    if (a === "mapadd") return openCapture?.(mapState.section || "", false);
+    if (a === "sec") {
+      mapState.section = node.dataset.i === "-1" ? null : mapData().names[node.dataset.i];
+      mapState.closed.clear();
+      drawMap();
+      return homeMap();
+    }
+    if (a === "foldall") {
+      if (mapState.closed.size) mapState.closed.clear();
+      else for (const t of mapData().live) mapState.closed.add(t.group ? (t.area || "") + "/" + t.group : t.area || "");
+      drawMap();
+      return homeMap();
+    }
+    if (a === "fold") {
+      const key = node.dataset.key,
+        before = node.getBoundingClientRect();
+      if (!mapState.closed.delete(key)) mapState.closed.add(key);
+      drawMap();
+      // Keep the tapped node where the finger is.
+      const after = [...box.querySelectorAll("[data-key]")].find((n) => n.dataset.key === key)?.getBoundingClientRect();
+      if (after) box.scrollBy(after.left - before.left, after.top - before.top);
+    }
+  }
   function connect(root) {
     // Obsidian recognizes its own swipe gestures outside the dashboard.
     for (const eventType of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
@@ -1924,6 +2073,7 @@ function attachBoard(
           ui.edit = null;
           showPane();
         } else if (ui.drawer) close();
+        else if (mapEl) closeMap();
         else if (ui.filters) {
           ui.filters = false;
           render();
@@ -2046,13 +2196,15 @@ function attachBoard(
         drillIndex = null;
         render();
       }
+      if (root === maproot && /^(mapclose|zoom|fit|sec|foldall|fold|mapadd)$/.test(a)) return mapAction(a, node);
+      if (a === "view" && view === "map") return openMap();
       if (a === "view") {
         drillIndex = null;
         ui.view = view;
         ui.filter = "all";
         render();
       }
-      if (a === "open") open(getId(node));
+      if (a === "open") open(getId(node), root === maproot);
       if (a === "chip") {
         ui.filter = chip;
         render();
@@ -2255,6 +2407,7 @@ function attachBoard(
       stopTrackingKeyboard?.();
       obs.disconnect();
       closePopup();
+      closeMap();
       win.clearTimeout(flashTimer);
       win.clearTimeout(typing);
       host.replaceChildren();
