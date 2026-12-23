@@ -16,7 +16,16 @@
     .metadata-container,
     .mod-footer
   ) {
-  display: none !important;
+  /* Zero height, not display:none: the reading view measures a block by where the next one
+     starts, and a next block with no box made it unload the board and jump to the top. */
+  display: block !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  visibility: hidden;
 }
 .markdown-preview-view.masar-page:has(.masar-host) {
   padding: 8px !important;
