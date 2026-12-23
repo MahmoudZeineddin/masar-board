@@ -193,12 +193,23 @@ function readBoard(data) {
     ),
   };
 }
+// The task may have changed (sync, typing in the note) since the user opened it:
+// keep the current one and apply only what the user changed (previous -> next).
+function rebase(previous, next, current) {
+  const t = { ...current };
+  for (const k of new Set([...Object.keys(previous), ...Object.keys(next)]))
+    if (k !== "history" && k !== "id" && JSON.stringify(previous[k]) !== JSON.stringify(next[k]))
+      t[k] = next[k];
+  t.history = current.history.concat(next.history.slice(previous.history.length));
+  return t;
+}
 function updateNote(text, previous, next) {
   if (next?.type === "area-operation") return updateAreas(text, next);
   const { entries, lines, start } = readBoard(text);
   const row = entries.get(next.id);
-  if (previous ? !row || serial(row.t) !== serial(previous) : row)
-    throw Error("تغيّرت المهمة في نسخة أخرى. أغلق التفاصيل وافتحها مجددًا للاطّلاع على آخر تحديث.");
+  if (previous ? !row : row)
+    throw Error("انحذفت المهمة أو تغيّرت هويتها. انسخ نصك قبل إغلاق التفاصيل.");
+  if (previous) next = rebase(previous, next, row.t);
   if (!next.title.trim() || !Object.hasOwn(states, next.status)) throw Error("اكتب عنوانًا للمهمة.");
   if (next.status === "doing" && !next.archived) {
     const busy = Array.from(entries.values()).find(
@@ -220,6 +231,241 @@ function updateNote(text, previous, next) {
   }
   if (successor) lines.splice(lines.indexOf(BEGIN) + 1, 0, taskLine(successor));
   return lines.join(text.includes("\r\n") ? "\r\n" : "\n");
+}
+// ---------- A plain Markdown task list as the board's data: one file, no copy ----------
+// "## section" is the area, "N. [ ] title" is a task, indented lines under it are its
+// subtasks and notes. The board rewrites only the lines of the task the user changed.
+const marks = { ready: "جاهز", doing: "شغال", waiting: "مستني", later: "موقوفة" };
+const CANCELLED = "ملغاة",
+  DONE_SECTION = "خلصت أو انلغت",
+  INBOX_SECTION = "الوارد";
+const priorities = ["", "عادية", "مهمة", "عاجلة"];
+const extras = { next: "التالي", owner: "بانتظار", follow: "متابعة" };
+const TASK = /^(\d+\.|[-*]) \[([ xX])\] (.*)$/;
+const SUB = /^\s+(?:[-*]|\d+\.) \[([ xX])\] (.*)$/;
+const EXTRA = /^\s+- (التالي|بانتظار|متابعة): (.*)$/;
+const AUDIO = /^\s+- \[\[(Masar Audio\/[^|\]]+)(?:\|[^\]]*)?\]\]\s*$/;
+const META = /\s+(#[^\s#]+|📅\s*\d{4}-\d\d-\d\d(?:\s+\d\d:\d\d)?|✅\s*\d{4}-\d\d-\d\d)\s*$/;
+const plain = (s) =>
+  s
+    .replace(/\*\*|`/g, "")
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .trim();
+function parseTask([, marker, box, rest], children, section) {
+  let status = box === " " ? "inbox" : "done",
+    archived = false;
+  const mark = rest.match(/^\[(جاهز|شغال|مستني|موقوفة|خلصت|ملغاة)\]\s*/);
+  if (mark) {
+    rest = rest.slice(mark[0].length);
+    if (mark[1] === CANCELLED) archived = true;
+    else if (box === " ")
+      status = Object.keys(marks).find((k) => marks[k] === mark[1]) || "done";
+  }
+  let priority = 0,
+    due = "",
+    time = "",
+    doneAt = "",
+    m;
+  const tags = [];
+  while ((m = rest.match(META))) {
+    const x = m[1];
+    rest = rest.slice(0, m.index);
+    if (x[0] === "#") {
+      const p = x.startsWith("#أولوية/") ? priorities.indexOf(x.slice(8).replace(/\u0651/g, "")) : -1;
+      if (p > 0) priority = p;
+      else tags.unshift(x.slice(1));
+    } else {
+      const d = x.match(/\d{4}-\d\d-\d\d/)[0];
+      if (x.startsWith("✅")) doneAt = d;
+      else {
+        due = d;
+        time = x.match(/\d\d:\d\d$/)?.[0] || "";
+      }
+    }
+  }
+  const t = {
+    id: "",
+    num: parseInt(marker) || 0,
+    file: true,
+    md: rest.trim(),
+    title: plain(rest),
+    area: section === INBOX_SECTION || section === DONE_SECTION ? "" : section,
+    status,
+    archived,
+    priority,
+    due,
+    time,
+    doneAt,
+    tags: tags.join(" "),
+    next: "",
+    owner: "",
+    follow: "",
+    note: "",
+    repeat: "none",
+    subtasks: [],
+  };
+  const notes = [];
+  for (const line of children) {
+    let c;
+    if ((c = line.match(SUB))) t.subtasks.push({ title: c[2].trim(), done: c[1] !== " " });
+    else if ((c = line.match(EXTRA))) t[Object.keys(extras).find((k) => extras[k] === c[1])] = c[2].trim();
+    else if ((c = line.match(AUDIO))) t.audio = c[1];
+    else notes.push(line.replace(/^ {1,5}/, ""));
+  }
+  t.note = notes.join("\n");
+  // No history in a plain list: only the completion date, when the line carries one.
+  t.history = [{ to: status, at: doneAt ? doneAt + "T12:00:00" : null, kind: doneAt ? "move" : "initial" }];
+  return t;
+}
+function readTasks(data) {
+  const lines = data.split(/\r?\n/),
+    rows = [],
+    seen = new Map(),
+    areas = [];
+  let section = "",
+    group = "",
+    groupAt = 0;
+  for (let n = 0; n < lines.length; n++) {
+    const heading = lines[n].match(/^(##|###) (.+)$/);
+    if (heading) {
+      if (heading[1] === "##") section = heading[2].trim();
+      group = heading[1] === "##" ? "" : plain(heading[2]);
+      groupAt = n;
+    }
+    const m = lines[n].match(TASK);
+    if (!m) continue;
+    let end = n + 1;
+    while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
+    const t = parseTask(m, lines.slice(n + 1, end), section);
+    Object.assign(t, { group, groupAt });
+    if (t.title) {
+      let hash = 2166136261;
+      for (const ch of t.title) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
+      const key = "f-" + (hash >>> 0).toString(36),
+        k = seen.get(key) || 0;
+      seen.set(key, k + 1);
+      t.id = k ? key + "-" + k : key;
+      rows.push({ n, end, section, t });
+      if (t.area && !areas.includes(t.area)) areas.push(t.area);
+    }
+    n = end - 1;
+  }
+  return { lines, rows, areas, tasks: rows.map((r) => r.t) };
+}
+const oneLine = (s) => String(s).replace(/[\r\n]+/g, " ").trim();
+function headLine(marker, t, title) {
+  const mark = t.archived ? CANCELLED : marks[t.status];
+  return [
+    marker,
+    t.status === "done" ? "[x]" : "[ ]",
+    mark && "[" + mark + "]",
+    title,
+    t.priority && "#أولوية/" + priorities[t.priority],
+    ...String(t.tags || "")
+      .split(/[\s,،#]+/)
+      .filter(Boolean)
+      .map((x) => "#" + x),
+    t.due && "📅 " + t.due + (t.time ? " " + t.time : ""),
+    t.status === "done" && t.doneAt && "✅ " + t.doneAt,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+const noteLines = (note) =>
+  String(note || "")
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => "     " + (/^\s|^([-*+]|\d+\.) /.test(l) ? l : "- " + l));
+const subLine = (s) => "     - [" + (s.done ? "x" : " ") + "] " + oneLine(s.title);
+// Where a new or moved task goes: the top of a section that has sub-headings, else its end.
+function placeTask(lines, area, block) {
+  const name = area || INBOX_SECTION;
+  let head = lines.findIndex((l) => l.match(/^## (.+)$/)?.[1].trim() === name);
+  if (head < 0) {
+    const firstTask = lines.findIndex((l) => TASK.test(l));
+    let at = area ? lines.findIndex((l) => l.trim() === "## " + DONE_SECTION) : firstTask;
+    if (!area) while (at > 0 && !lines[at].startsWith("## ")) at--;
+    if (at < 0) at = lines.length;
+    lines.splice(at, 0, "## " + name, "", ...block, "");
+    return;
+  }
+  let end = head + 1,
+    sub = -1;
+  for (; end < lines.length && !lines[end].startsWith("## "); end++)
+    if (sub < 0 && lines[end].startsWith("### ")) sub = end;
+  if (sub >= 0) lines.splice(sub, 0, ...block, "");
+  else {
+    while (end > head + 1 && !lines[end - 1].trim()) end--;
+    lines.splice(end, 0, ...(end === head + 1 ? [""] : []), ...block);
+  }
+}
+function updateTasks(text, previous, next) {
+  if (next?.type === "area-operation") throw Error("التصنيفات هي عناوين الأقسام: عدّلها من الملف نفسه.");
+  const { lines, rows } = readTasks(text);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  if (!next.title.trim() || !Object.hasOwn(states, next.status)) throw Error("اكتب عنوانًا للمهمة.");
+  if (!previous) {
+    const marker = Math.max(0, ...rows.map((r) => r.t.num)) + 1 + ".";
+    const t = { ...next, doneAt: next.status === "done" ? today() : "" };
+    placeTask(lines, t.area, [
+      headLine(marker, t, oneLine(t.title)),
+      ...noteLines(t.note),
+      ...(t.subtasks || []).map(subLine),
+      ...(audioPath(t.audio) ? ["     - [[" + t.audio + "|تسجيل صوتي]]"] : []),
+    ]);
+    const saved = readTasks(lines.join(eol)).rows.filter((r) => r.t.title === plain(oneLine(t.title)));
+    if (saved.length) next.id = saved.at(-1).t.id;
+    return lines.join(eol);
+  }
+  // Same title first; a title changed elsewhere is still found by its number.
+  const row =
+    rows.find((r) => r.t.id === previous.id) ||
+    rows.find((r) => previous.num && r.t.num === previous.num && r.t.area === previous.area);
+  if (!row) throw Error("انحذفت المهمة من الملف. انسخ نصك قبل إغلاق التفاصيل.");
+  const old = row.t,
+    t = rebase(previous, next, old);
+  if (t.status === "done" && old.status !== "done") t.doneAt = today();
+  if (row.section === DONE_SECTION && old.archived && !t.archived) t.area = old.area;
+  const block = lines.slice(row.n, row.end);
+  const headKeys = ["title", "status", "archived", "priority", "due", "time", "tags"];
+  if (headKeys.some((k) => (t[k] || "") !== (old[k] || "")))
+    block[0] = headLine(block[0].match(TASK)[1], t, t.title === old.title ? old.md : oneLine(t.title));
+  // Subtasks are matched by title, so lines added elsewhere in the meantime survive.
+  const before = previous.subtasks || [],
+    after = next.subtasks || [];
+  if (JSON.stringify(before) !== JSON.stringify(after)) {
+    const at = (title) => block.findIndex((l, i) => i && l.match(SUB)?.[2].trim() === title);
+    for (const s of before) {
+      const i = at(s.title),
+        now = after.find((a) => a.title === s.title);
+      if (i < 0) continue;
+      if (!now) block.splice(i, 1);
+      else if (now.done !== s.done) block[i] = block[i].replace(/\[[ xX]\]/, now.done ? "[x]" : "[ ]");
+    }
+    for (const s of after) if (!before.some((b) => b.title === s.title) && at(s.title) < 0) block.push(subLine(s));
+  }
+  const isNote = (l, i) => i && !SUB.test(l) && !EXTRA.test(l) && !AUDIO.test(l);
+  if ((t.note || "") !== (old.note || "")) {
+    let at = block.findIndex(isNote);
+    for (let i = block.length - 1; i > 0; i--) if (isNote(block[i], i)) block.splice(i, 1);
+    block.splice(at < 0 ? block.length : at, 0, ...noteLines(t.note));
+  }
+  for (const [key, label] of Object.entries(extras)) {
+    if ((t[key] || "") === (old[key] || "")) continue;
+    const i = block.findIndex((l, j) => j && l.match(EXTRA)?.[1] === label),
+      line = t[key] ? ["     - " + label + ": " + oneLine(t[key])] : [];
+    if (i < 0) block.push(...line);
+    else block.splice(i, 1, ...line);
+  }
+  if (t.area !== old.area) {
+    lines.splice(row.n, row.end - row.n);
+    placeTask(lines, t.area, block);
+  } else lines.splice(row.n, row.end - row.n, ...block);
+  const result = lines.join(eol);
+  const saved = readTasks(result).rows.filter((r) => r.t.title === plain(oneLine(t.title)));
+  next.id = (saved.find((r) => r.t.num === old.num) || saved[0])?.t.id || next.id;
+  return result;
 }
 function change(t, patch, at = stamp()) {
   const n = { ...t, ...patch, history: [...t.history] };
@@ -322,7 +568,14 @@ function nextDate(t) {
   return [t.due, t.status === "waiting" ? t.follow : ""].filter(Boolean).sort()[0] || "";
 }
 // the trial import's "number in my task file" line is noise in the list
-const subsText = (t) => (t.note || "").replace(/^رقمها بمهامي: \d+\n?/, "").trim();
+const subsText = (t) =>
+  [
+    ...(t.file ? t.subtasks.map((s) => (s.done ? "☑ " : "☐ ") + s.title) : []),
+    (t.note || "").replace(/^رقمها بمهامي: \d+\n?/, ""),
+  ]
+    .join("\n")
+    .replace(/\*\*/g, "")
+    .trim();
 function row(t, card = false, isSelected = false, draggable = card) {
   let d = nextDate(t),
     late = overdue(t) || (d && d < today() && t.status !== "done");
@@ -331,11 +584,11 @@ function row(t, card = false, isSelected = false, draggable = card) {
  <button type="button" class="row-body" data-a="open">
  <span class="maincopy"><span class="title">${t.priority >= 2 ? `<span class="flag p${t.priority}" title="${levels[t.priority]}">${icon("Flag", 15)}</span>` : ""}${esc(t.title)}</span>
  ${t.next || (t.status === "waiting" && t.owner) ? `<span class="summary">${esc(t.status === "waiting" && t.owner ? "بانتظار " + t.owner : t.next)}</span>` : ""}
- <span class="meta">${audioPath(t.audio) ? `<span class="audio-label">${icon("AudioLines", 15)} صوت</span>` : ""}${t.area ? `<span>${icon("Folder", 13)}${esc(t.area)}</span>` : ""}
+ <span class="meta">${audioPath(t.audio) ? `<span class="audio-label">${icon("AudioLines", 15)} صوت</span>` : ""}${t.area ? `<span>${icon("Folder", 13)}${esc(t.area)}${t.group ? " · " + esc(t.group) : ""}</span>` : ""}
  ${d ? `<span class="${late ? "late" : ""}">${icon("CalendarDays", 13)}${d === t.follow ? "متابعة " : ""}${dateText(d)} ${d === t.due ? esc(t.time) : ""}${offsets(t).length ? icon("Bell", 13) : ""}</span>` : ""}
  ${last ? `<span>${icon("History", 13)}من ${states[last.from][0]}</span>` : ""}
  ${t.archived ? "مؤرشفة" : ""}</span>
- ${subsText(t) ? `<span class="notes" style="display:block;margin:6px 0 0;font-size:.92em">${esc(subsText(t))}</span>` : ""}</span>
+ ${subsText(t) ? `<span class="notes subs">${esc(subsText(t))}</span>` : ""}</span>
  </button>
  <div class="inline-state">${badge(t.status)}${icon("ChevronDown", 13)}<select aria-label="تغيير حالة ${esc(t.title)}" data-switch="${t.id}">${choices(t.status)}</select></div>
  </article>`;
@@ -843,6 +1096,10 @@ function makeCalendar(t) {
   );
 }
 function scheduleForm(t) {
+  if (t.file)
+    return `<label>الوقت<input name="time" type="time" lang="en-GB" dir="ltr" value="${esc(t.time)}"></label><input type="hidden" name="repeat" value="none">
+ <label>المهام الفرعية<textarea name="steps" rows="4" placeholder="كل خطوة في سطر">${esc(t.subtasks.map((s) => s.title).join("\n"))}</textarea></label>
+ <label>وسوم<input name="tags" value="${esc(t.tags)}" placeholder="مثلاً توكنز"></label>`;
   return `<div class="pair"><label>الوقت<input name="time" type="time" lang="en-GB" dir="ltr" value="${esc(t.time)}"></label>
  <label>التنبيه<select name="alert">${options(leadTimes, t.alert ?? "")}</select></label></div>
  <div class="pair"><label>تنبيه إضافي<select name="otherAlert">${options(leadTimes, t.otherAlert ?? "")}</select></label>
@@ -877,7 +1134,7 @@ function scheduleValues(obj, prior) {
 function scheduleDetail(t) {
   const steps = t.subtasks || [];
   return `<div class="datebox">
- <button data-a="schedule">${icon("CalendarClock", 16)} ${t.due ? esc(t.due) + " " + esc(t.time) : "تحديد موعد وتنبيه"} ${offsets(t).length ? icon("Bell", 15) : ""}</button>
+ <button data-a="schedule">${icon("CalendarClock", 16)} ${t.due ? esc(t.due) + " " + esc(t.time) : t.file ? "تحديد موعد" : "تحديد موعد وتنبيه"} ${offsets(t).length ? icon("Bell", 15) : ""}</button>
  ${t.due && t.time && t.status !== "done" && !t.archived ? `<button data-a="calendar-export" title="تصدير موعد واحد للتقويم">${icon("CalendarPlus", 16)}تصدير</button>` : ""}
  </div>
  ${
@@ -1066,7 +1323,12 @@ const boardCSS =
   "\n/* Keep touch swipes in the dashboard while letting the web view scroll natively. */\n@media (any-pointer: coarse) {\n  main, .sheet { touch-action: pan-x pan-y pinch-zoom; }\n  .list { max-height: none; overflow: visible; overscroll-behavior: auto; }\n  .lanes, #chips, #areaTabs, .planTabs, .plot {\n    touch-action: pan-x pan-y pinch-zoom;\n    overscroll-behavior-inline: contain;\n    overscroll-behavior-block: auto;\n  }\n  .lanes { overflow-x: auto; overflow-y: hidden; scroll-snap-type: none; }\n  .lanes .card, .lanes .row-body {\n    cursor: pointer;\n    user-select: none;\n    -webkit-user-select: none;\n    -webkit-user-drag: none;\n  }\n}\n" +
   "\n#capture ::slotted(input.masar-entry) {\n  box-sizing: border-box;\n  flex: 1 1 0;\n  width: 0;\n  min-width: 0;\n  height: 39px;\n  margin: 0;\n  padding: 1px;\n  border: 0;\n  border-radius: 0;\n  background: #fff;\n  color: #122f35;\n  box-shadow: none;\n  font: 16px var(--ui);\n}\n.captureDialog ::slotted(textarea.masar-entry) {\n  box-sizing: border-box;\n  display: block;\n  width: 100%;\n  margin: 16px 0 0;\n  padding: 8px 10px;\n  border: 1px solid var(--line);\n  border-radius: 10px;\n  color: var(--ink);\n  background: var(--surface);\n  font: 16px/1.6 var(--ui);\n  resize: vertical;\n}\n" +
   "\n@media (any-pointer: coarse) {\n  .overlay { backdrop-filter: none; }\n  .sheet {\n    color: var(--ink);\n    overflow-y: auto;\n    scroll-padding-block: 52px 12px;\n  }\n  .sheet .edit .actions { position: static; }\n}\n" +
-  "\n.capture-entrypoints {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 8px;\n}\n.capture-entrypoints button {\n  min-height: 46px;\n  border: 1px solid #fff8;\n  border-radius: 8px;\n  background: #f8faf9;\n  color: #193138;\n  font-weight: 650;\n}\n.capture-entrypoints button:first-child {\n  justify-content: space-between;\n  padding: 8px 12px;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: start;\n}\n.capture-entrypoints button:last-child { width: 46px; background: #e6f0eb; }\n.capture-entrypoints button:focus-visible { outline-color: #a0e6d6; }\n";
+  "\n.capture-entrypoints {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 8px;\n}\n.capture-entrypoints button {\n  min-height: 46px;\n  border: 1px solid #fff8;\n  border-radius: 8px;\n  background: #f8faf9;\n  color: #193138;\n  font-weight: 650;\n}\n.capture-entrypoints button:first-child {\n  justify-content: space-between;\n  padding: 8px 12px;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: start;\n}\n.capture-entrypoints button:last-child { width: 46px; background: #e6f0eb; }\n.capture-entrypoints button:focus-visible { outline-color: #a0e6d6; }\n" +
+  // Snapping pulls the scrollbar back while the user drags it.
+  ".lanes,#areaTabs,.planTabs{scroll-snap-type:none}" +
+  ".subhead{margin:0;padding:14px 14px 6px;font-size:14px;color:var(--brand);border-bottom:1px solid var(--line)}" +
+  ".notes.subs{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:6px 0 0;font-size:.92em}" +
+  "#conflicts{margin:10px 0;padding:10px 12px;border-radius:10px;border:1px solid #c98a2b;background:#fff4df;color:#6b4300;overflow-wrap:anywhere}";
 const landscape = `<svg class="land" viewBox="0 0 450 200" preserveAspectRatio="xMinYMid slice" aria-hidden="true">
  <circle cx="103" cy="81" r="39" fill="#efc682"/><path d="M0 98Q43 32 132 91T278 86Q323 71 363 116L410 200H0Z" fill="#46847e"/><path d="M0 108Q73 111 148 67Q179 48 227 101T360 145L405 200H0Z" fill="#316e69"/><path d="M0 125Q58 63 161 123T356 109L450 200H0Z" fill="#205a59"/><path d="M0 139Q149 209 245 136T460 200H0Z" fill="#113f43"/>
  <path d="M241 206C293 154 57 175 95 128S211 126 179 69" fill="none" stroke="#b0eee0" stroke-width="2.3" stroke-dasharray="4 6" stroke-linecap="round"/><g fill="#fff7d7"><circle cx="179" cy="69" r="4"/><circle cx="106" cy="119" r="4"/><circle cx="150" cy="166" r="4"/><path d="M178 69V37h2v32z"/><path d="M180 38l23 6-23 8z"/></g><path d="M37 44q7-4 12 2q3-6 11-5m-5 19q5-4 9 1q2-5 9-5" fill="none" stroke="#bedad0" stroke-width="1.6" stroke-linecap="round"/>
@@ -1117,14 +1379,24 @@ function keepKeyboardFieldVisible(root, win) {
     win.removeEventListener("resize", onResize);
   };
 }
-function attachBoard(host, load, save, notify, startState = {}, media = null, openCapture = null) {
+function attachBoard(
+  host,
+  load,
+  save,
+  notify,
+  startState = {},
+  media = null,
+  openCapture = null,
+  format = { read: readBoard },
+) {
   const doc = host.ownerDocument,
     win = doc.defaultView;
   const touchInput = win.matchMedia("(any-pointer: coarse)");
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
   shadow.innerHTML = `<style>${boardCSS}</style><main dir="rtl" lang="ar-u-nu-latn">
   <div class="mast"><div class="brand"><i>${icon("Route", 24)}</i>مسار <b>مهامي</b></div>
-  <div class="day">${icon("CalendarDays", 17)}${fmt(new Date(), { weekday: "long", day: "numeric", month: "long" })} · ${fmt(new Date(), { calendar: "islamic-umalqura", day: "numeric", month: "long", year: "numeric" })}</div></div>
+  <div class="day"></div></div>
+  <div id="conflicts" role="alert" hidden></div>
   <section class="hero">${landscape}<div class="hero-content"><div id="focus"></div>
    ${openCapture ? `<div class="capture-entrypoints">
      <button type="button" data-a="capture-text"><span>اكتب فكرة أو أملِها</span><span aria-hidden="true">+</span></button>
@@ -1197,7 +1469,8 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
     returnFocus,
     dragged,
     obs,
-    seq = 0;
+    seq = 0,
+    typing;
   const selected = () => tasks.find((t) => t.id === ui.id);
   const getId = (n) => n.closest("[data-id]")?.dataset.id || ui.id;
   const txt = (v) =>
@@ -1205,6 +1478,10 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       .toLowerCase()
       .replace(/[أإآ]/g, "ا")
       .replace(/[ًٌٍَُِّْـ]/g, "");
+  const searchText = (t) =>
+    [t.title, t.area, t.note, t.next, t.owner, t.tags, ...(t.file ? t.subtasks.map((s) => s.title) : [])].join(
+      " ",
+    );
   const itemDate = (t) => t.history.at(-1)?.at || "";
   const filtered = () => {
     const query = txt(ui.q.trim());
@@ -1212,7 +1489,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       (t) =>
         (ui.view === "archive" ? t.archived : !t.archived) &&
         areaMatch(t, ui.area) &&
-        (!query || txt([t.title, t.area, t.note, t.next, t.owner, t.tags].join(" ")).includes(query)),
+        (!query || txt(searchText(t)).includes(query)),
     );
     const priority = (a, b) => b.priority - a.priority,
       bydate = (a, b) => (nextDate(a) || "z").localeCompare(nextDate(b) || "z");
@@ -1296,9 +1573,15 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       });
     }
     const el = poproot.querySelector(".sheet");
+    // A refresh of the same task keeps the reading position and does not take focus.
+    const view = task.id + (ui.edit ? ":edit" : ""),
+      same = el.dataset.view === view,
+      top = el.scrollTop,
+      focused = !!poproot.activeElement;
+    el.dataset.view = view;
     el.innerHTML = detail(task, true, !!ui.edit, media) + $("#areas").outerHTML;
-    el.scrollTop = 0;
-    if (!touchInput.matches) el.focus({ preventScroll: true });
+    el.scrollTop = same ? top : 0;
+    if (!touchInput.matches && (!same || focused)) el.focus({ preventScroll: true });
   }
   function close() {
     ui.edit = null;
@@ -1306,8 +1589,23 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
     closePopup();
     render();
   }
+  function showConflicts() {
+    const copies = format.conflicts?.() || [],
+      box = $("#conflicts");
+    box.hidden = !copies.length;
+    box.textContent = copies.length
+      ? "في نسخة متعارضة من المزامنة، وممكن فيها مهام مش هون: " + copies.join("، ")
+      : "";
+  }
   function render() {
     if (stopped) return;
+    $(".day").innerHTML =
+      icon("CalendarDays", 17) +
+      fmt(new Date(), { weekday: "long", day: "numeric", month: "long" }) +
+      " · " +
+      fmt(new Date(), { calendar: "islamic-umalqura", day: "numeric", month: "long", year: "numeric" });
+    showConflicts();
+    $('[data-a="area-new"]').hidden = !!format.file;
     const areas = categories;
     if (ui.area && !areas.includes(ui.area)) ui.area = null;
     const active = tasks.find((t) => t.status === "doing" && !t.archived && areaMatch(t, ui.area));
@@ -1315,7 +1613,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       offset = bar.scrollLeft;
     bar.innerHTML = areaTabs(areas, tasks, ui.area, ui.view === "archive");
     bar.scrollLeft = offset;
-    $('[data-a="area-edit"]').hidden = !ui.area;
+    $('[data-a="area-edit"]').hidden = !ui.area || !!format.file;
     quick.placeholder = ui.area
       ? "أضف فكرة إلى " + latinDigits(ui.area) + "…"
       : "اكتب فكرة أو أملِها بلوحة المفاتيح…";
@@ -1356,6 +1654,19 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
         .join("");
     c.scrollLeft = scroll;
     const rows = all.filter((t) => ui.filter === "all" || ui.filter === t.status);
+    const grouped = format.file && ui.area && ui.view === "list";
+    if (grouped) rows.sort((a, b) => a.groupAt - b.groupAt);
+    const pageKey = [ui.view, ui.area, ui.filter, ui.q, ui.sort].join("|");
+    if (pageKey !== ui.pageKey) Object.assign(ui, { pageKey, limit: 50 });
+    const paged = (list, draw) =>
+      list.slice(0, ui.limit).map(draw).join("") +
+      (list.length > ui.limit
+        ? '<button type="button" class="more" data-a="more">عرض المزيد (' + count(list.length - ui.limit) + ")</button>"
+        : "");
+    const subhead = (t, i) =>
+      grouped && t.group && t.group !== rows[i - 1]?.group
+        ? '<h3 class="subhead">' + esc(t.group) + " · " + count(rows.filter((r) => r.group === t.group).length) + "</h3>"
+        : "";
     const lastList = $(".list")?.scrollTop || 0,
       container = $("#body"),
       lastScroll = $(".lanes")?.scrollLeft || 0;
@@ -1366,7 +1677,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
         (t) =>
           areaMatch(t, ui.area) &&
           (!ui.q ||
-            txt([t.title, t.area, t.note, t.owner, t.next, t.tags].join(" ")).includes(txt(ui.q.trim()))),
+            txt(searchText(t)).includes(txt(ui.q.trim()))),
       );
       drills = [];
       const html = dashboard(scoped, ui, drills);
@@ -1391,17 +1702,18 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       container.innerHTML = `<div class="lanes">${order
         .map((k) => {
           const group = rows.filter((t) => t.status === k);
-          return `<div class="lane" data-lane="${k}" ${swatch(k)}><div class="lanehead">${badge(k)}<b>${count(group.length)}</b></div>${group.map((t) => row(t, true, false, !touchInput.matches)).join("") || `<div class="dropzone">${icon(states[k][1], 22)}<span>${k === "doing" ? "مهمة واحدة في كل مرة" : "لا مهام"}</span></div>`}</div>`;
+          return `<div class="lane" data-lane="${k}" ${swatch(k)}><div class="lanehead">${badge(k)}<b>${count(group.length)}</b></div>${paged(group, (t) => row(t, true, false, !touchInput.matches)) || `<div class="dropzone">${icon(states[k][1], 22)}<span>${k === "doing" ? "مهمة واحدة في كل مرة" : "لا مهام"}</span></div>`}</div>`;
         })
         .join("")}</div>`;
       $(".lanes").scrollLeft = lastScroll;
     } else if (ui.view === "history") {
       const events = rows
         .flatMap((t) => t.history.map((h) => ({ t, h })))
+        .filter(({ t, h }) => !t.file || h.at)
         .sort((a, b) => (b.h.at || "").localeCompare(a.h.at || ""));
       container.innerHTML = `<div class="feed">${timeline(events, true)}</div>`;
     } else {
-      container.innerHTML = `<div class="columns ${split ? "split" : ""}"><div class="list">${rows.map((t) => row(t, false, split && ui.id === t.id)).join("")}</div>${split ? `<aside>${detail(selected() || rows[0], false, false, media)}</aside>` : ""}</div>`;
+      container.innerHTML = `<div class="columns ${split ? "split" : ""}"><div class="list">${paged(rows, (t, i) => subhead(t, i) + row(t, false, split && ui.id === t.id))}</div>${split ? `<aside>${detail(selected() || rows[0], false, false, media)}</aside>` : ""}</div>`;
     }
     if ($(".list")) $(".list").scrollTop = lastList;
     if (!ui.edit || !poproot) showPane();
@@ -1433,8 +1745,9 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
     try {
       const raw = await load();
       if (cur !== seq || stopped) return;
+      showConflicts();
       if (raw === previousText && renderDate === today()) return;
-      const result = readBoard(raw);
+      const result = format.read(raw);
       previousText = raw;
       renderDate = today();
       tasks = result.tasks;
@@ -1450,7 +1763,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
     try {
       const text = await save(prev, next);
       ++seq;
-      const data = readBoard(text);
+      const data = format.read(text);
       previousText = text;
       tasks = data.tasks;
       categories = data.areas;
@@ -1523,7 +1836,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
     busy = true;
     try {
       const after = latinDigits(name).trim().replace(/\s+/g, " ");
-      const data = readBoard(
+      const data = format.read(
         await save(null, { type: "area-operation", before: editArea, after, members: editMembers }),
       );
       ++seq;
@@ -1595,8 +1908,8 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
           el.getAnimations().forEach((x) => x.cancel());
           el.animate(
             [
-              { opacity: 0.65, transform: "translateY(5px)", filter: "blur(1px)" },
-              { opacity: 1, transform: "none", filter: "none" },
+              { opacity: 0.65, transform: "translateY(5px)" },
+              { opacity: 1, transform: "none" },
             ],
             { duration: poproot ? 185 : 140, easing: "cubic-bezier(.2,.8,.2,1)" },
           );
@@ -1611,6 +1924,10 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
           $("#areaConfirm").hidden = false;
           node.textContent = "تأكيد الإزالة";
         } else persistArea("");
+      }
+      if (a === "more") {
+        ui.limit += 50;
+        render();
       }
       if (a === "plan") {
         ui.plan = node.dataset.plan;
@@ -1727,7 +2044,11 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
         if (val) commit(null, makeTask(latinDigits(val), { area: ui.area || "" }), "أُضيفت إلى الوارد");
       } else if (e.target.id === "edit" && ui.edit) {
         const obj = Object.fromEntries(new win.FormData(e.target));
-        for (const k in obj) obj[k] = latinDigits(obj[k]).trim();
+        for (const k in obj) {
+          // FormData uses CRLF. An untouched field keeps its original text.
+          obj[k] = latinDigits(obj[k]).replace(/\r\n/g, "\n").trim();
+          if (obj[k] === latinDigits(ui.edit[k]).trim()) obj[k] = ui.edit[k] ?? "";
+        }
         obj.priority = Number(obj.priority);
         try {
           scheduleValues(obj, ui.edit);
@@ -1767,7 +2088,8 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       if (e.target.id === "q") {
         drillIndex = null;
         ui.q = e.target.value;
-        render();
+        win.clearTimeout(typing);
+        typing = win.setTimeout(render, 300);
       }
       if (e.target === quick) ui.quick = quick.value;
     });
@@ -1797,7 +2119,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       const fresh = await save(null, task);
       if (stopped) return;
       ++seq;
-      const data = readBoard(fresh);
+      const data = format.read(fresh);
       tasks = data.tasks;
       categories = data.areas;
       previousText = fresh;
@@ -1875,6 +2197,7 @@ function attachBoard(host, load, save, notify, startState = {}, media = null, op
       obs.disconnect();
       closePopup();
       win.clearTimeout(flashTimer);
+      win.clearTimeout(typing);
       host.replaceChildren();
     },
   };
@@ -2056,10 +2379,14 @@ const { Plugin, MarkdownRenderChild, Modal, Notice, Platform } = require("obsidi
 const showNotice = (message) => new Notice(latinDigits(message));
 const fileName = "وارد الجوال.md";
 class RenderBoard extends MarkdownRenderChild {
-  constructor(el, plugin, path) {
+  constructor(el, plugin, path, file = false) {
     super(el);
     this.plugin = plugin;
     this.path = path;
+    this.format = file
+      ? { file, read: readTasks, update: updateTasks }
+      : { read: readBoard, update: updateNote };
+    this.format.conflicts = () => plugin.conflicts(path);
   }
   onload() {
     const parent = this.containerEl,
@@ -2069,11 +2396,14 @@ class RenderBoard extends MarkdownRenderChild {
     this.board = attachBoard(
       host,
       () => this.plugin.read(this.path),
-      (prev, next) => this.plugin.save(this.path, prev, next),
+      (prev, next) => this.plugin.save(this.path, prev, next, this.format.update),
       showNotice,
-      {},
+      this.format.file ? { view: "list" } : {},
       this.plugin.media,
-      Platform.isMobile ? (area, voice) => new Capture(this.plugin, this.path, voice, area).open() : null,
+      Platform.isMobile
+        ? (area, voice) => new Capture(this.plugin, this.path, voice, area, this.format.update).open()
+        : null,
+      this.format,
     );
     this.plugin.views.add(this);
   }
@@ -2083,8 +2413,9 @@ class RenderBoard extends MarkdownRenderChild {
   }
 }
 class Capture extends Modal {
-  constructor(plugin, path, voice, area = "") {
+  constructor(plugin, path, voice, area = "", update = updateNote) {
     super(plugin.app);
+    this.update = update;
     this.plugin = plugin;
     this.path = path;
     this.voice = voice;
@@ -2108,7 +2439,7 @@ class Capture extends Modal {
     if (Platform.isMobile) this.stopTrackingKeyboard = keepKeyboardFieldVisible(el, el.ownerDocument.defaultView);
     const button = el.querySelector(".mod-cta");
     const store = async (t) => {
-      await this.plugin.save(this.path, null, t);
+      await this.plugin.save(this.path, null, t, this.update);
       showNotice("حُفظت في الوارد");
       this.close();
     };
@@ -2175,7 +2506,10 @@ module.exports = class MasarBoard extends Plugin {
       alerts: (enable) => this.toggleNotifications(enable),
     };
     this.registerMarkdownCodeBlockProcessor("masar-board", (source, el, ctx) => {
-      if (source.trim() === "v1") ctx.addChild(new RenderBoard(el, this, ctx.sourcePath));
+      // "v1": the board's own records in this note. "file: <path>": a plain task list.
+      const file = source.trim().match(/^file: (.+\.md)$/)?.[1];
+      if (source.trim() === "v1" || file)
+        ctx.addChild(new RenderBoard(el, this, file || ctx.sourcePath, !!file));
     });
     const ensure = async () => {
       let f = vault.getFileByPath(fileName);
@@ -2209,10 +2543,17 @@ module.exports = class MasarBoard extends Plugin {
       if (opts.mode === "board") open();
       else capture();
     });
+    // Sync may replace the file instead of writing into it.
     this.registerEvent(vault.on("modify", (file) => this.refresh(file.path)));
+    this.registerEvent(vault.on("create", (file) => this.refresh(file.path)));
+    this.registerEvent(vault.on("delete", (file) => this.refresh(file.path)));
+    this.registerEvent(vault.on("rename", (file) => this.refresh(file.path)));
+    let typing;
     this.registerEvent(
       this.app.workspace.on("editor-change", (ed, info) => {
-        if (info.file) this.refresh(info.file.path);
+        if (!info.file) return;
+        window.clearTimeout(typing);
+        typing = window.setTimeout(() => this.refresh(info.file.path), 300);
       }),
     );
     this.registerInterval(
@@ -2223,7 +2564,15 @@ module.exports = class MasarBoard extends Plugin {
     this.installAlerts();
   }
   refresh(path) {
-    for (const v of this.views) if (v.path === path) v.board.refresh();
+    for (const v of this.views)
+      if (v.path === path || path.startsWith(v.path.replace(/\.md$/, "") + " (conflict ")) v.board.refresh();
+  }
+  conflicts(path) {
+    const stem = path.replace(/\.md$/, "") + " (conflict ";
+    return this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => f.path.startsWith(stem))
+      .map((f) => f.name);
   }
   editor(path) {
     return this.app.workspace
@@ -2236,21 +2585,29 @@ module.exports = class MasarBoard extends Plugin {
     if (!f) throw Error("الملاحظة غير متاحة");
     return this.editor(path)?.getValue() ?? this.app.vault.read(f);
   }
-  async save(path, prev, next) {
+  async save(path, prev, next, update = updateNote) {
     const file = this.app.vault.getFileByPath(path);
     if (!file) throw Error("الملاحظة غير متاحة");
     const edit = this.editor(path);
     let result;
     if (edit) {
       const before = edit.getValue();
-      result = updateNote(before, prev, next);
-      const start = before.indexOf("## الوارد");
-      if (start < 0 || result.slice(0, start) !== before.slice(0, start))
-        throw Error("تعذر تحديد عنوان الوارد");
-      edit.replaceRange(result.slice(start), edit.offsetToPos(start), edit.offsetToPos(before.length));
+      result = update(before, prev, next);
+      // Replace only the changed range, so the cursor and undo stay usable.
+      let a = 0,
+        b = 0;
+      const max = Math.min(before.length, result.length);
+      while (a < max && before[a] === result[a]) a++;
+      while (b < max - a && before[before.length - 1 - b] === result[result.length - 1 - b]) b++;
+      if (update === updateNote && a < before.indexOf("## الوارد")) throw Error("تعذر تحديد عنوان الوارد");
+      edit.replaceRange(
+        result.slice(a, result.length - b),
+        edit.offsetToPos(a),
+        edit.offsetToPos(before.length - b),
+      );
     } else
       await this.app.vault.process(file, (data) => {
-        result = updateNote(data, prev, next);
+        result = update(data, prev, next);
         return result;
       });
     this.refresh(path);

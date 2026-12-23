@@ -1,56 +1,97 @@
-# مسار | Masar
+# Masar
 
-لوحة مهام عربية داخل ملاحظة أوبسيديان. التقط فكرة، حدّد الخطوة التالية، وتابع تقدّمها من الوارد إلى الإنجاز. تحفظ الإضافة المهام والتصنيفات وسجل الحركة في الخزنة، وتعرض الأرقام بصيغة 0–9.
+An Arabic task board inside an Obsidian note. Capture an idea, set the next step, and follow a task from the inbox to done. Tasks, categories and history stay in your vault. The interface is Arabic and right to left, with 0-9 digits.
 
-**الإصدار 1.1.0** · [تنزيل الملفات](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [إضافة BRAT](https://github.com/TfTHacker/obsidian42-brat)
+**Version 1.2.0** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
 
-## التثبيت من الجوال أو الكمبيوتر
+## Install (phone or desktop)
 
-1. افتح أوبسيديان في الخزنة المطلوبة. في **Settings → Community plugins → Browse** ابحث عن **BRAT** وثبّتها وفعّلها إن كنت تثق بها. مسار إضافة مستقلة موزعة عبر GitHub.
-2. افتح إعدادات **BRAT** واختر **Add beta plugin**، أو شغّل أمر إضافة نسخة تجريبية من قائمة الأوامر.
-3. الصق رابط المستودع أدناه، واختر أحدث إصدار وفعّل **Masar • مسار** من قائمة الإضافات المثبتة.
-4. افتح قائمة الأوامر وابحث عن **افتح لوحة المهام**. في خزنة جديدة ينشئ الأمر ملاحظة فارغة باسم **وارد الجوال.md**. إذا وجدت لوحة متزامنة سيفتحها. اختر **Reading view** لعرض الواجهة.
+1. In your vault, open **Settings → Community plugins → Browse**, search for **BRAT**, install and enable it if you trust it. Masar is distributed through GitHub.
+2. In BRAT's settings choose **Add beta plugin**.
+3. Paste the address below, pick the latest release and enable **Masar** in the installed plugins list.
+4. Run the Masar "open the task board" command from the command palette. In a new vault it creates the inbox note with an empty board; if a synced board exists it opens it. Use **Reading view** to see the interface.
 
 ```text
 https://github.com/MahmoudZeineddin/masar-board
 ```
 
-إذا كانت اللوحة موجودة على جهاز آخر، انتظر مزامنة الخزنة ومجلد الصوت قبل أول فتح حتى لا ينشأ ملفان بنفس الاسم. تثبيت الإضافة منفصل عن مزامنة البيانات. إذا كان ملف «وارد الجوال» ملاحظة عادية، احتفظ بنسختك واختر لها اسمًا آخر أولًا. لا تستبدل ملف مهامك عند تحديث الإضافة.
+If the board already exists on another device, let the vault and the audio folder sync before the first open, so two files with the same name are not created. If you already have an ordinary note with the inbox note's name, rename it first.
 
-### تثبيت يدوي
+### Manual install
 
-من [الإصدار](https://github.com/MahmoudZeineddin/masar-board/releases/latest) نزّل الملفات **main.js** و**styles.css** و**manifest.json**. ضعها داخل مجلد الخزنة في `.obsidian/plugins/masar-board/`. أعد فتح أوبسيديان وفعّل الإضافة. للتحديث اليدوي استبدل ملفات الإضافة الثلاثة فقط، ثم أوقف الإضافة وفعّلها من جديد.
+Download **main.js**, **styles.css** and **manifest.json** from the [latest release](https://github.com/MahmoudZeineddin/masar-board/releases/latest) into `.obsidian/plugins/masar-board/` in your vault, then reopen Obsidian and enable the plugin. To update, replace those three files and reopen Obsidian.
 
-## وصول سريع
+## Show a board over your own Markdown task list
 
-| ما تريده | الأمر في أوبسيديان |
+A board can read and write a plain task list directly, so editing the file and editing the board give the same result. There is no copy and no sync step. Put this block in any other note, with the path of your list inside the vault:
+
+````markdown
+---
+cssclasses:
+  - masar-page
+---
+
+```masar-board
+file: folder/tasks.md
+```
+````
+
+How the list is read:
+
+| In the file | On the board |
 |---|---|
-| سطر سريع أو تسجيل دون فتح اللوحة | التقط فكرة |
-| البدء بالصوت عند إعطاء إذن المايك | تسجيل فكرة صوتية |
-| عرض المهام والتحليلات | افتح لوحة المهام |
+| `## Heading` | Category |
+| `### Heading` | Sub-section inside the category |
+| `1. [ ] Title` or `- [ ] Title` | Task |
+| `[x]` | Done |
+| `[جاهز]` `[شغال]` `[مستني]` `[موقوفة]` before the title | Ready, doing, waiting, later |
+| `[ملغاة]` before the title | Archived |
+| `#أولوية/عادية` `#أولوية/مهمة` `#أولوية/عاجلة` | Priority |
+| `📅 2026-01-31` or `📅 2026-01-31 14:30` | Due date and time |
+| Other `#tags` | Tags |
+| Indented `- [ ]` lines | Subtasks |
+| Other indented lines | Notes |
 
-اربط «التقط فكرة» بالسحب لأسفل من داخل أوبسيديان من **Settings → Interface → Configure mobile Quick Action** أو **Pull-down command**. على أندرويد يمكنك أيضًا استخدام اختصار **View note** على الشاشة الرئيسية أو **Open note** في الإعدادات السريعة، واختيار «وارد الجوال».
+- The board rewrites only the lines of the task you change.
+- A new task gets the next number and goes into the chosen category, or into an inbox section.
+- Categories are the headings: add or rename them in the file.
+- Alerts, repeats and habits are not available for a task list, and it keeps no status history.
 
-بعد تجهيز اللوحة يدعم مسار الرابطين `obsidian://masar?mode=capture` لفتح نافذة الإدخال و`obsidian://masar?mode=board` لفتح اللوحة. روابط الالتقاط لا تبدأ التسجيل تلقائيًا. تحتاج الإضافة إلى التفعيل في الخزنة التي يفتحها الجهاز.
+## Quick access
 
-## الاستخدام
+| You want | Obsidian command |
+|---|---|
+| Write or record a line without opening the board | Capture an idea (`masar-board:capture`) |
+| Start with voice after allowing the microphone | Record a voice idea (`masar-board:record`) |
+| Tasks and statistics | Open the task board (`masar-board:open`) |
 
-- المايك في «مسار» يحفظ مقطعًا صوتيًا محليًا بعد «إيقاف وحفظ». لتفريغ الكلام إلى نص استخدم مايك لوحة المفاتيح. الإملاء العربي بلا إنترنت يعتمد على جهازك ولوحتك. إذا تعذر المايك يظهر اختيار ملف صوتي. عند مغادرة نافذة التسجيل أثناء التسجيل تحاول الإضافة إنهاء المقطع وحفظه، فاستخدم «إلغاء» لتجاهله.
-- استخدم «الكل» أو «غير مصنّف» للالتقاط دون اختيار مجال. المهمة الجديدة من تصنيف محدد ترث اسمه. يمكن إنشاء التصنيف وتغيير اسمه وإزالته مع الاحتفاظ بالمهام.
-- اضغط شارة الحالة لنقل مهمة، أو اسحبها بين الأعمدة بالماوس. «الآن» تتسع لمهمة واحدة. من التفاصيل دوّن الخطوة التالية، الموعد، التنبيه، التكرار، الوسوم والمهام الفرعية. الأرشفة قابلة للعكس.
-- من «التخطيط» افتح اليوم أو الأيام السبعة القادمة أو الشهر أو التنبيهات أو مصفوفة الأولويات أو العادات أو مؤقّت التركيز. حدّد الأهمية بالأولوية، والاستعجال بأولوية «عاجلة» أو موعد مستحق. مؤقّت التركيز يعمل ما دامت اللوحة مفتوحة.
-- التكرار اليومي أو الأسبوعي أو الشهري أو السنوي ينشئ المهمة التالية عند إكمال الحالية. تتخطى الإضافة المرات الفائتة وتبقي سجل الإنجازات السابقة. إيقاف التكرار يتم من أحدث مهمة مفتوحة. سجّل العادة بإتمام مهمتها.
-- استخدم الملخص لمتابعة فترات 7 و30 و90 يومًا. الضغط على الرقم يفتح المهام المرتبطة به. يحسب المنجز آخر إتمام للمهام التي ما زالت مكتملة ولو أُرشفت. المدة من أول بدء إلى آخر إنجاز تشمل الانتظار ولا تعني وقت العمل الصافي.
+You can bind the capture command to **Settings → Interface → Configure mobile Quick Action** or **Pull-down command**. After the board exists, `obsidian://masar?mode=capture` opens the capture window and `obsidian://masar?mode=board` opens the board. Capture links do not start recording by themselves.
 
-## حدود التذكير
+## Using it
 
-يجب تحديد التاريخ والوقت لاستخدام التنبيهات. يمكن اختيار تنبيهين، والتذكير بعد 10 دقائق. يفحص مسار المواعيد كل 15 ثانية تقريبًا أثناء عمل أوبسيديان ويبحث عند العودة عن التذكيرات الفائتة في آخر 24 ساعة. يعتمد على التوقيت المحلي للجهاز. يمكن تشغيل إشعارات سطح المكتب من «التخطيط ← التنبيهات» بإذن المستخدم، وقد تُظهر عنوان المهمة.
+- The microphone saves a local audio clip after you stop it. To get text instead, use your keyboard's dictation. If recording is not available you can attach an audio file. Leaving the window while recording saves the clip; use cancel to discard it.
+- A new task inherits the selected category. Categories can be created, renamed and removed while keeping their tasks.
+- Tap a status badge to move a task, or drag cards between columns with a mouse. In a board note, "doing" holds one task. In the details you set the next step, due date, alerts, repeat, tags and subtasks. Archiving can be undone.
+- Lists and columns show 50 tasks at a time, with a button for more.
+- Planning views: today, next seven days, month, alerts, priority matrix, habits and a focus timer. The timer runs while the board is open.
+- Daily, weekly, monthly or yearly repeat creates the next task when you finish the current one.
+- The summary covers 7, 30 and 90 days; tapping a number opens its tasks.
 
-**لا تعتمد على الإضافة وحدها لتنبيه أندرويد عند إغلاق أوبسيديان أو تعطيله في الخلفية.** من تفاصيل المهمة اختر «تصدير» لإنشاء ملف لموعد واحد مدته 30 دقيقة داخل مجلد `Masar Calendar`. استورده في تقويمك وتحقق من التنبيه. لا توجد مزامنة ثنائية مع التقويم. قد تتعامل تطبيقات التقويم مع تنبيهات ملفات ICS بطرق مختلفة.
+## Sync
 
-## الخصوصية والنسخ الاحتياطي
+- The board updates when its file changes, including when a sync service replaces it.
+- If a sync service leaves a `name (conflict ...).md` copy next to the file, the board shows a warning. Check that copy for tasks you are missing.
+- If a task changes while you are editing it, saving keeps both: only the fields you changed are applied.
 
-- يحفظ مسار البيانات محليًا في `وارد الجوال.md`، والصوت في `Masar Audio/`، وصادرات المواعيد في `Masar Calendar/`. تفضيل إشعارات الكمبيوتر ومعرّفات التنبيهات السابقة محليّة على الجهاز. لا تطلب الإضافة حسابًا أو مفتاح API، ولا ترسل محتوى الخزنة إلى GitHub.
-- أي خدمة مزامنة تختارها قد تنقل الملاحظة ومرفقاتها. انتظر اكتمال المزامنة قبل التعديل من جهاز آخر، واحتفظ بنسخة احتياطية. تجنّب تعديل سطور السجل يدويًا. يمكن كتابة سطر تحت «الوارد» عند غياب الإضافة.
-- الإضافات المجتمعية تعمل بصلاحيات أوبسيديان. راجع [دليل الأمان](https://obsidian.md/help/Extending%2BObsidian/Plugin%2Bsecurity) وملفات الإصدار قبل التفعيل.
-- الأيقونات من Lucide. نُسخ إشعار الترخيص في بداية `main.js` وفي `LICENSE-lucide.txt`.
+## Reminder limits
+
+A date and a time are required. Two alerts and a ten-minute snooze are available. Masar checks about every 15 seconds while Obsidian is running, and on return looks for reminders missed in the last 24 hours. Desktop notifications can be turned on from the planning alerts view.
+
+**Do not rely on the plugin alone for an Android alert when Obsidian is closed or restricted in the background.** Export the task from its details to get a 30-minute calendar event in `Masar Calendar/`, import it into your calendar and check its alert. There is no two-way calendar sync.
+
+## Privacy and backup
+
+- Data stays in your vault: the board note (or your task list), audio in `Masar Audio/`, calendar exports in `Masar Calendar/`. The plugin asks for no account or API key and sends nothing anywhere.
+- Your sync service may move notes and attachments. Keep a backup. Avoid editing the record lines of a board note by hand; if the plugin is missing you can write a line under the inbox heading.
+- Community plugins run with Obsidian's permissions. See the [security guide](https://obsidian.md/help/Extending%2BObsidian/Plugin%2Bsecurity) and review the release files before enabling.
+- Icons are from Lucide; the license notice is at the top of `main.js` and in `LICENSE-lucide.txt`.
