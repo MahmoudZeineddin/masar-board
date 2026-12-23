@@ -2,7 +2,7 @@
 
 An Arabic task board inside an Obsidian note. Capture an idea, set the next step, and follow a task from the inbox to done. Tasks, categories and history stay in your vault. The interface is Arabic and right to left, with 0-9 digits.
 
-**Version 1.7.0** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
+**Version 1.8.0** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
 
 ## Install (phone or desktop)
 
@@ -79,8 +79,9 @@ You can bind the capture command to **Settings → Interface → Configure mobil
 
 ## Using it
 
-- The microphone saves a local audio clip after you stop it. To get text instead, use your keyboard's dictation. If recording is not available you can attach an audio file. Leaving the window while recording saves the clip; use cancel to discard it.
+- The microphone saves a local audio clip after you stop it. With the speech files below it also writes what you said; without them, use your keyboard's dictation to get text. If recording is not available you can attach an audio file. Leaving the window while recording saves the clip; use cancel to discard it.
 - A new task inherits the selected category. Categories can be created, renamed and removed while keeping their tasks.
+- **Arabic speech to text (optional, on your device, desktop and Android).** Create the folder `.obsidian/plugins/masar-board/asr/` and put these four files from [tinyasr](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b) in it, about 35 MB in all: `models/ar.tzf.gz`, `models/silero_vad.onnx.gz`, `web/tinyasr.wasm`, `web/tinyasr-relaxed.wasm`. In the add window the words land in the text box for you to check; from the board they are filed at once. tinyasr is the engine inside [Mumli](https://github.com/yshalsager/mumli), is licensed GPL-3.0-or-later and is not part of this plugin.
 - Tap a status badge to move a task, or drag cards between columns with a mouse. In a board note, "doing" holds one task. In the details you set the next step, due date, alerts, repeat, tags and subtasks. Archiving can be undone. **Delete**, in the task details, asks for a second tap and removes the task for good; in a task list it removes the task's line and the indented lines under it. Audio files are kept.
 - Lists and columns show 50 tasks at a time, with a button for more.
 - Planning views: today, next seven days, month, alerts, priority matrix, habits and a focus timer. The timer runs while the board is open.

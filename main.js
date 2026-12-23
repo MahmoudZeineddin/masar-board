@@ -876,7 +876,7 @@ const voicePanel = () => `<div class="voicePanel" hidden>
  <button type="button" class="retryVoice">إعادة الحفظ</button>
  <input type="file" class="audioFile" accept="audio/*" hidden>
 </div>`;
-function bindVoice(root, media, { create, store, report, lock }) {
+function bindVoice(root, media, { create, store, report, lock, heard }) {
   const $ = (s) => root.querySelector(s),
     mic = $(".voiceStart"),
     panel = $(".voicePanel"),
@@ -889,7 +889,8 @@ function bindVoice(root, media, { create, store, report, lock }) {
     blob = null,
     session = 0,
     mode = "idle",
-    disposed = false;
+    disposed = false,
+    transcribed = null;
   const stopTracks = () => {
     win.clearInterval(watch);
     watch = null;
@@ -940,6 +941,23 @@ function bindVoice(root, media, { create, store, report, lock }) {
       if (!current.audio) {
         await media.write(path, blob);
         current.audio = path;
+      }
+      if (media.transcribe && transcribed !== current) {
+        transcribed = current;
+        display("saving", "جارٍ تفريغ الكلام…");
+        const text = await media.transcribe(blob).catch((e) => {
+          report("تعذّر التفريغ، وانحفظ الصوت كما هو. " + (e.message || ""), true);
+          return "";
+        });
+        // An open add window takes the text for review; otherwise it is filed straight away.
+        if (text && heard && !disposed) {
+          heard(text, current);
+          current = null;
+          blob = null;
+          display("idle");
+          return;
+        }
+        if (text) fillSpoken(current, text);
       }
       await store(current);
       current = null;
@@ -1044,11 +1062,97 @@ function bindVoice(root, media, { create, store, report, lock }) {
     },
   };
 }
+// Speech to text with tinyasr (the engine inside Mumli, GPL-3.0). Its files sit in the plugin's "asr"
+// folder and are not part of the plugin; without them a recording is saved untranscribed, as before.
+const ASR_FILES = ["tinyasr-relaxed.wasm", "tinyasr.wasm", "ar.tzf.gz", "silero_vad.onnx.gz"];
+// Runs in a Worker so the screen never freezes; nothing leaves the device.
+function asrWorker() {
+  self.onmessage = async ({ data: { wasm, model, vad, pcm } }) => {
+    try {
+      const unzip = async (gz) =>
+        new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+      const [asr, voice] = await Promise.all([unzip(model), unzip(vad)]);
+      const code = wasm.find((w) => WebAssembly.validate(w));
+      const x = (await WebAssembly.instantiate(code, { env: { now: () => performance.now() / 1000 } })).instance.exports;
+      const mem = () => new Uint8Array(x.memory.buffer);
+      const str = (p) => {
+        if (!p) return "";
+        let e = p;
+        while (mem()[e]) e++;
+        return new TextDecoder().decode(mem().slice(p, e));
+      };
+      const put = (bytes) => {
+        const p = x.tinyasr_alloc(bytes.length);
+        mem().set(bytes, p);
+        return [p, bytes.length];
+      };
+      const err = x.tinyasr_alloc(512);
+      mem()[err] = 0;
+      const models = x.tinyasr_load(...put(asr), ...put(voice), err, 512);
+      if (!models) throw new Error(str(err) || "load failed");
+      const file = x.tinyasr_file_new(models, put(new TextEncoder().encode("ar\0"))[0], 4, err, 512);
+      if (!file) throw new Error(str(err) || "start failed");
+      let text = "";
+      const drain = () => {
+        for (let r; (r = x.tinyasr_file_next(file)); )
+          for (const w of JSON.parse(str(r))) text += (w.join || !text ? "" : " ") + w.text;
+      };
+      // Five seconds at a time, so memory stays flat for long recordings.
+      for (let off = 0; off < pcm.length; off += 80000) {
+        const chunk = pcm.subarray(off, off + 80000);
+        const p = x.tinyasr_alloc(chunk.length * 4);
+        new Float32Array(x.memory.buffer, p, chunk.length).set(chunk);
+        x.tinyasr_file_push(file, p, chunk.length);
+        x.tinyasr_dealloc(p, chunk.length * 4);
+        drain();
+      }
+      x.tinyasr_file_finish(file);
+      drain();
+      self.postMessage({ text: text.trim() });
+    } catch (e) {
+      self.postMessage({ error: String(e?.message || e) });
+    }
+  };
+}
+async function transcribe(adapter, dir, blob) {
+  for (const f of ASR_FILES) if (!(await adapter.exists(dir + f))) return "";
+  const [a, b, model, vad] = await Promise.all(ASR_FILES.map((f) => adapter.readBinary(dir + f)));
+  const audio = new AudioContext({ sampleRate: 16000 });
+  let pcm;
+  try {
+    pcm = (await audio.decodeAudioData(await blob.arrayBuffer())).getChannelData(0).slice();
+  } finally {
+    audio.close();
+  }
+  const url = URL.createObjectURL(new Blob([`(${asrWorker})()`], { type: "text/javascript" }));
+  let worker;
+  try {
+    worker = new Worker(url);
+    const out = await new Promise((resolve) => {
+      worker.onmessage = (e) => resolve(e.data);
+      worker.onerror = (e) => resolve({ error: e.message });
+      worker.postMessage({ wasm: [a, b], model, vad, pcm });
+    });
+    if (out.error) throw Error(out.error);
+    return out.text;
+  } finally {
+    worker?.terminate();
+    URL.revokeObjectURL(url);
+  }
+}
+const VOICE_TITLE = "تسجيل صوتي · ";
+// First sentence is the title and the rest the details, like a message with a subject line.
+const sentences = (text) => latinDigits(text).replace(/([.؟!])\s+/, "$1\n").split("\n");
+function fillSpoken(task, text) {
+  const lines = sentences(text);
+  if (task.title.startsWith(VOICE_TITLE)) task.title = lines.shift();
+  task.note = [task.note, ...lines].filter(Boolean).join("\n");
+}
 function voiceTask(text, area = "") {
   const when = stamp(),
     title =
       latinDigits(text).trim() ||
-      "تسجيل صوتي · " +
+      VOICE_TITLE +
         fmt(new Date(when), {
           day: "numeric",
           month: "short",
@@ -2859,7 +2963,29 @@ class Capture extends Modal {
       showNotice("حُفظت في " + (picker ? t.area || INBOX_SECTION : "الوارد"));
       this.close();
     };
+    // The recording waiting for "add"; closing the window files it, so dictation is never lost.
+    let pending = "";
+    const submit = async () => {
+      const [title, ...body] = latinDigits(area.value.trim()).split(/\r?\n/);
+      const task = makeTask(title || voiceTask("").title, { ...where(), note: body.join("\n").trim() });
+      const audio = pending;
+      pending = "";
+      if (audio) task.audio = audio;
+      try {
+        await store(task);
+      } catch (e) {
+        pending = audio;
+        throw e;
+      }
+    };
+    this.keep = () => pending && submit().catch((e) => showNotice(e.message));
     this.recording = bindVoice(el, this.plugin.media, {
+      heard: (text, task) => {
+        // shortcut: a task holds one recording; a second one stays in "Masar Audio" without a link.
+        pending ||= task.audio;
+        area.value = [area.value.trim(), ...sentences(text)].filter(Boolean).join("\n");
+        showNotice("راجع النص واضغط أضف");
+      },
       create: () => ({ ...voiceTask(area.value, ""), ...where() }),
       // The category is read when saving, so a name typed after recording still counts.
       store: (t) => (unnamed() ? Promise.reject(Error(NAME_IT)) : store(picker ? Object.assign(t, { group: "" }, where()) : t)),
@@ -2870,7 +2996,7 @@ class Capture extends Modal {
       },
     });
     button.onclick = async () => {
-      if (!area.value.trim() || button.disabled) return;
+      if ((!area.value.trim() && !pending) || button.disabled) return;
       if (unnamed()) {
         showNotice(NAME_IT);
         fresh.focus();
@@ -2878,8 +3004,7 @@ class Capture extends Modal {
       }
       button.disabled = true;
       try {
-        const [title, ...body] = latinDigits(area.value.trim()).split(/\r?\n/);
-        await store(makeTask(title, { ...where(), note: body.join("\n").trim() }));
+        await submit();
       } catch (e) {
         showNotice(e.message);
         button.disabled = false;
@@ -2897,6 +3022,7 @@ class Capture extends Modal {
   onClose() {
     this.stopTrackingKeyboard?.();
     this.recording?.dispose();
+    this.keep?.();
     this.contentEl.empty();
   }
 }
@@ -2914,6 +3040,7 @@ module.exports = class MasarBoard extends Plugin {
         await folder("Masar Audio");
         await vault.createBinary(path, await blob.arrayBuffer());
       },
+      transcribe: (blob) => transcribe(vault.adapter, this.manifest.dir + "/asr/", blob),
       url: (path) => {
         const file = audioPath(path) && vault.getFileByPath(path);
         return file ? vault.getResourcePath(file) : null;
