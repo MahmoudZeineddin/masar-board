@@ -740,7 +740,7 @@ const palettes = [
   ["BookOpen", "#227961"],
   ["GraduationCap", "#9a60b5"],
 ];
-const mapCSS = "\n.mindmap { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font-family: var(--ui); padding-top: env(safe-area-inset-top); }\n.mapbar, .mapsecs { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; flex: none; }\n.mapbar button, .mapsecs button { flex: none; white-space: nowrap; min-height: 40px; min-width: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }\n.mapsecs button[aria-pressed=true] { background: var(--brand); border-color: var(--brand); color: #fff; }\n.canvas { flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; padding: 20px; border-top: 1px solid var(--line); }\n.canvas > .branch { width: max-content; margin-inline: auto; }\n.leaves { display: grid; grid-template-columns: repeat(var(--cols), 220px); gap: 6px; padding: 6px; border: 1px dashed var(--accent, var(--brand)); border-radius: 12px; }\n.branch { display: flex; align-items: center; position: relative; }\n.kids { display: flex; flex-direction: column; position: relative; margin-inline-start: 24px; }\n.kids::before { content: \"\"; position: absolute; top: 50%; inset-inline-start: -24px; width: 24px; border-top: 2px solid var(--accent, var(--brand)); }\n.kids > .branch { padding-block: 3px; padding-inline-start: 18px; }\n.kids > .branch::before { content: \"\"; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; border-inline-start: 2px solid var(--accent, var(--brand)); }\n.kids > .branch:first-child::before { top: 50%; }\n.kids > .branch:last-child::before { bottom: 50%; }\n.kids > .branch::after { content: \"\"; position: absolute; inset-inline-start: 0; top: 50%; width: 18px; border-top: 2px solid var(--accent, var(--brand)); }\n.node { direction: rtl; flex: none; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; text-align: right; white-space: nowrap; padding: 7px 12px; border: 2px solid var(--accent, var(--brand)); border-radius: 10px; background: var(--surface); color: var(--ink); cursor: pointer; }\n.node.root { background: var(--brand); color: #fff; font-size: 22px; font-weight: 700; cursor: default; }\n.node.cat { background: var(--accent); color: #fff; font-size: 17px; font-weight: 700; }\n.node.sub { font-weight: 700; }\n.node.leaf { width: 100%; white-space: normal; border-width: 1px; font-size: 13px; }\n.node.leaf.doing { border-width: 3px; }\n.node.leaf.done { opacity: .55; text-decoration: line-through; }\n";
+const mapCSS = "\n.mindmap { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font-family: var(--ui); padding-top: env(safe-area-inset-top); }\n.mapbar, .mapsecs { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; flex: none; }\n.mapbar button, .mapsecs button { flex: none; white-space: nowrap; min-height: 40px; min-width: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }\n.mapsecs button[aria-pressed=true] { background: var(--brand); border-color: var(--brand); color: #fff; }\n.canvas { flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; padding: 20px; border-top: 1px solid var(--line); }\n.canvas > .branch { width: max-content; margin-inline: auto; }\n.leaves { display: grid; grid-template-columns: repeat(var(--cols), 220px); gap: 6px; padding: 6px; border: 1px dashed var(--accent, var(--brand)); border-radius: 12px; }\n.branch { display: flex; align-items: center; position: relative; }\n.kids { display: flex; flex-direction: column; position: relative; margin-inline-start: 24px; }\n.kids::before { content: \"\"; position: absolute; top: 50%; inset-inline-start: -24px; width: 24px; border-top: 2px solid var(--accent, var(--brand)); }\n.kids > .branch { padding-block: 3px; padding-inline-start: 18px; }\n.kids > .branch::before { content: \"\"; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; border-inline-start: 2px solid var(--accent, var(--brand)); }\n.kids > .branch:first-child::before { top: 50%; }\n.kids > .branch:last-child::before { bottom: 50%; }\n.kids > .branch::after { content: \"\"; position: absolute; inset-inline-start: 0; top: 50%; width: 18px; border-top: 2px solid var(--accent, var(--brand)); }\n.canvas:focus, .canvas:focus-visible { outline: none; }\n.node { direction: rtl; flex: none; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; text-align: right; white-space: nowrap; padding: 7px 12px; border: 2px solid var(--accent, var(--brand)); border-radius: 10px; background: var(--surface); color: var(--ink); cursor: pointer; }\n.node.root { background: var(--brand); color: #fff; font-size: 22px; font-weight: 700; cursor: default; }\n.node.cat { background: var(--accent); color: #fff; font-size: 17px; font-weight: 700; }\n.node.sub { font-weight: 700; }\n.node.leaf { width: 100%; white-space: normal; border-width: 1px; font-size: 13px; }\n.node.leaf.doing { border-width: 3px; }\n.node.leaf.done { opacity: .55; text-decoration: line-through; }\n";
 function areaTabs(names, tasks, chosen, archived) {
   const rows = tasks.filter((t) => !!t.archived === archived);
   return [null, ...names, ""]
@@ -1977,6 +1977,12 @@ function attachBoard(
     maproot
       .querySelector(mapState.section === null ? ".node.root" : ".node")
       .scrollIntoView({ block: "center", inline: mapState.section === null ? "center" : "start" });
+  // The whole map opens as an overview; a single category opens at a readable size.
+  function showMap() {
+    if (mapState.section === null) return mapAction("fit");
+    zoomMap(win.innerWidth < 600 ? 0.6 : 0.8);
+    homeMap();
+  }
   function openMap() {
     if (mapEl) return;
     mapEl = doc.createElement("div");
@@ -2010,9 +2016,9 @@ function attachBoard(
     }, { passive: false });
     // Touches must not reach Obsidian's own swipe gestures.
     for (const type of ["touchstart", "touchmove", "touchend"]) mapEl.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
-    mapState.zoom ||= win.innerWidth < 600 ? 0.6 : 0.8;
+    mapState.zoom ||= 1;
     drawMap();
-    homeMap();
+    showMap();
     box.focus({ preventScroll: true });
   }
   function mapAction(a, node) {
@@ -2033,7 +2039,7 @@ function attachBoard(
       mapState.section = node.dataset.i === "-1" ? null : mapData().names[node.dataset.i];
       mapState.closed.clear();
       drawMap();
-      return homeMap();
+      return showMap();
     }
     if (a === "foldall") {
       if (mapState.closed.size) mapState.closed.clear();
