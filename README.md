@@ -2,7 +2,7 @@
 
 An Arabic task board inside an Obsidian note. Capture an idea, set the next step, and follow a task from the inbox to done. Tasks, categories and history stay in your vault. The interface is Arabic and right to left, with 0-9 digits.
 
-**Version 1.2.0** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
+**Version 1.2.1** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
 
 ## Install (phone or desktop)
 
@@ -71,7 +71,7 @@ You can bind the capture command to **Settings → Interface → Configure mobil
 
 - The microphone saves a local audio clip after you stop it. To get text instead, use your keyboard's dictation. If recording is not available you can attach an audio file. Leaving the window while recording saves the clip; use cancel to discard it.
 - A new task inherits the selected category. Categories can be created, renamed and removed while keeping their tasks.
-- Tap a status badge to move a task, or drag cards between columns with a mouse. In a board note, "doing" holds one task. In the details you set the next step, due date, alerts, repeat, tags and subtasks. Archiving can be undone.
+- Tap a status badge to move a task, or drag cards between columns with a mouse. In a board note, "doing" holds one task. In the details you set the next step, due date, alerts, repeat, tags and subtasks. Archiving can be undone. **Delete**, in the task details, asks for a second tap and removes the task for good; in a task list it removes the task's line and the indented lines under it. Audio files are kept.
 - Lists and columns show 50 tasks at a time, with a button for more.
 - Planning views: today, next seven days, month, alerts, priority matrix, habits and a focus timer. The timer runs while the board is open.
 - Daily, weekly, monthly or yearly repeat creates the next task when you finish the current one.

@@ -207,6 +207,11 @@ function updateNote(text, previous, next) {
   if (next?.type === "area-operation") return updateAreas(text, next);
   const { entries, lines, start } = readBoard(text);
   const row = entries.get(next.id);
+  if (next.type === "delete") {
+    if (!row) throw Error("انحذفت المهمة من قبل.");
+    lines.splice(row.n, 1);
+    return lines.join(text.includes("\r\n") ? "\r\n" : "\n");
+  }
   if (previous ? !row : row)
     throw Error("انحذفت المهمة أو تغيّرت هويتها. انسخ نصك قبل إغلاق التفاصيل.");
   if (previous) next = rebase(previous, next, row.t);
@@ -404,6 +409,13 @@ function updateTasks(text, previous, next) {
   if (next?.type === "area-operation") throw Error("التصنيفات هي عناوين الأقسام: عدّلها من الملف نفسه.");
   const { lines, rows } = readTasks(text);
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  if (next.type === "delete") {
+    // Exact id only: matching by number could remove a different task after a sync.
+    const row = rows.find((r) => r.t.id === next.id);
+    if (!row) throw Error("تغيّرت المهمة أو انحذفت. افتحها من جديد.");
+    lines.splice(row.n, row.end - row.n);
+    return lines.join(eol);
+  }
   if (!next.title.trim() || !Object.hasOwn(states, next.status)) throw Error("اكتب عنوانًا للمهمة.");
   if (!previous) {
     const marker = Math.max(0, ...rows.map((r) => r.t.num)) + 1 + ".";
@@ -631,7 +643,7 @@ function detail(t, drawer = false, edit = false, media = null) {
      ? `<button class="primary" data-a="archive">استعادة المهمة</button>`
      : `<button class="primary" data-a="move" data-to="${next}">${icon(next === "done" ? "Check" : next === "doing" ? "Play" : "ArrowLeft")}${action}</button>
  ${t.status !== "done" && t.status !== "doing" ? '<button class="outline" data-a="move" data-to="done">تمّ</button>' : ""}`
- }</div>
+ }<button class="outline" data-a="delete" style="color:#b3261e">حذف</button></div>
  <div class="histtitle">${icon("History", 17)} سجل الحالة <span>${count(hist.length)}</span></div>
  ${timeline(hist.map((h) => ({ h, t })))}</div>`
   );
@@ -1779,11 +1791,11 @@ function attachBoard(
       drillIndex = null;
       ui.id = next.id;
       ui.edit = null;
-      if (next.archived || prev?.archived || !prev) {
+      if (next.type === "delete" || next.archived || prev?.archived || !prev) {
         ui.drawer = false;
         closePopup();
       } else if (wasEditing && ui.drawer && poproot) showPane();
-      if (ui.filter !== "all" && ui.filter !== next.status) ui.filter = "all";
+      if (next.status && ui.filter !== "all" && ui.filter !== next.status) ui.filter = "all";
       render();
       if (!prev && $(".list")) $(".list").scrollTop = 0;
       flash(message);
@@ -2027,6 +2039,13 @@ function attachBoard(
         showPane();
       }
       if (a === "move") move(t, to);
+      if (a === "delete" && t) {
+        // Two taps, the same way a category is removed.
+        if (!node.dataset.sure) {
+          node.dataset.sure = "1";
+          node.textContent = "تأكيد الحذف النهائي";
+        } else commit(t, { type: "delete", id: t.id }, "حُذفت المهمة");
+      }
       if (a === "archive" && t)
         commit(t, change(t, { archived: !t.archived }), t.archived ? "استُعيدت المهمة" : "نُقلت إلى الأرشيف");
     });
