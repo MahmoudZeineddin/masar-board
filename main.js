@@ -406,6 +406,12 @@ function placeTask(lines, area, block, group = "") {
       lines.splice(e, 0, ...(e === i + 1 ? [""] : []), ...block);
       return;
     }
+    // A sub-category that does not exist yet goes at the end of its section.
+    let e = head + 1;
+    while (e < lines.length && !lines[e].startsWith("## ")) e++;
+    while (e > head + 1 && !lines[e - 1].trim()) e--;
+    lines.splice(e, 0, "", "### " + group, "", ...block);
+    return;
   }
   let end = head + 1,
     sub = -1;
@@ -2462,11 +2468,16 @@ class Capture extends Modal {
       ${voicePanel()}`;
     const area = el.querySelector("textarea");
     // A task list can be filed at once; the default is the uncategorised ideas section.
-    let picker = null;
+    let picker = null,
+      fresh = null;
+    // A null group in an option means "a new sub-category": its name comes from the field.
     const where = () => {
-      const [name, group] = picker ? JSON.parse(picker.value) : [this.area, ""];
+      const [name, picked] = picker ? JSON.parse(picker.value) : [this.area, ""];
+      const group = picked === null ? plain(oneLine(fresh.value).replace(/^#+/, "")) : picked;
       return group ? { area: name, group } : { area: name };
     };
+    const NAME_IT = "اكتب اسم التصنيف الفرعي الجديد.";
+    const unnamed = () => !!fresh && !fresh.hidden && !where().group;
     if (this.update === updateTasks) {
       const make = (tag, props) => Object.assign(el.ownerDocument.createElement(tag), props);
       const option = (name, group, text) => make("option", { value: JSON.stringify([name, group]), textContent: text });
@@ -2474,7 +2485,13 @@ class Capture extends Modal {
       picker.setAttribute("aria-label", "التصنيف");
       picker.style.width = "100%";
       picker.append(option("", "", INBOX_SECTION + " (بدون تصنيف)"));
-      el.prepend(picker);
+      fresh = make("input", { type: "text", className: "masar-capture-new", placeholder: "اسم التصنيف الفرعي الجديد", maxLength: 64, hidden: true });
+      fresh.setAttribute("aria-label", "اسم التصنيف الفرعي الجديد");
+      picker.onchange = () => {
+        fresh.hidden = JSON.parse(picker.value)[1] !== null;
+        if (!fresh.hidden) fresh.focus();
+      };
+      el.prepend(picker, fresh);
       el.querySelector(".mod-cta").textContent = "أضف";
       this.plugin.read(this.path).then((text) => {
         const areas = new Map();
@@ -2485,7 +2502,7 @@ class Capture extends Modal {
           }
         for (const [name, groups] of areas) {
           const box = make("optgroup", { label: name });
-          box.append(option(name, "", name + " (عام)"), ...Array.from(groups, (g) => option(name, g, name + " › " + g)));
+          box.append(option(name, "", name + " (عام)"), ...Array.from(groups, (g) => option(name, g, name + " › " + g)), option(name, null, "＋ تصنيف فرعي جديد في " + name));
           picker.append(box);
         }
         if (areas.has(this.area)) picker.value = JSON.stringify([this.area, ""]);
@@ -2505,7 +2522,8 @@ class Capture extends Modal {
     };
     this.recording = bindVoice(el, this.plugin.media, {
       create: () => ({ ...voiceTask(area.value, ""), ...where() }),
-      store,
+      // The category is read when saving, so a name typed after recording still counts.
+      store: (t) => (unnamed() ? Promise.reject(Error(NAME_IT)) : store(picker ? Object.assign(t, { group: "" }, where()) : t)),
       report: showNotice,
       lock: (on) => {
         area.readOnly = on;
@@ -2514,6 +2532,11 @@ class Capture extends Modal {
     });
     button.onclick = async () => {
       if (!area.value.trim() || button.disabled) return;
+      if (unnamed()) {
+        showNotice(NAME_IT);
+        fresh.focus();
+        return;
+      }
       button.disabled = true;
       try {
         const [title, ...body] = latinDigits(area.value.trim()).split(/\r?\n/);
