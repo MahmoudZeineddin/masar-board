@@ -115,3 +115,45 @@
 }
 .masar-capture-modal .voiceStatus { flex: 1 0 100%; }
 .masar-capture-modal .voicePanel [hidden] { display: none !important; }
+
+/* The add-task dialog wears the board's colours, not the theme's grey and accent. */
+.modal:has(.masar-capture-modal) {
+  --m-surface: #fff; --m-soft: #f4f7f8; --m-line: #d5e2e6; --m-ink: #193138; --m-muted: #60737b; --m-pale: #e4f4ef; --m-accent: #095d50;
+  background: var(--m-surface);
+  border-color: var(--m-line);
+  border-top: 4px solid #0c7768;
+  border-radius: 15px;
+  color: var(--m-ink);
+}
+.theme-dark .modal:has(.masar-capture-modal) {
+  --m-surface: #202b32; --m-soft: #172026; --m-line: #33444c; --m-ink: #e2eeeb; --m-muted: #adc1c5; --m-pale: #193f3d; --m-accent: #74d5bd;
+}
+.modal:has(.masar-capture-modal) .modal-title { color: var(--m-ink); }
+.modal .masar-capture-modal textarea,
+.modal .masar-capture-modal input[type="text"],
+.modal .masar-capture-modal select {
+  background-color: var(--m-soft);
+  border: 1px solid var(--m-line);
+  border-radius: 10px;
+  color: var(--m-ink);
+  box-shadow: none;
+}
+.modal .masar-capture-modal select,
+.modal .masar-capture-modal input[type="text"] { min-height: 44px; }
+.modal .masar-capture-modal textarea::placeholder,
+.modal .masar-capture-modal input[type="text"]::placeholder { color: var(--m-muted); }
+.modal .masar-capture-modal textarea:focus,
+.modal .masar-capture-modal input[type="text"]:focus,
+.modal .masar-capture-modal select:focus {
+  border-color: var(--m-accent);
+  box-shadow: 0 0 0 3px #82e2ca66;
+}
+.modal .masar-capture-modal button {
+  background-color: var(--m-pale);
+  color: var(--m-accent);
+  border-radius: 10px;
+  box-shadow: none;
+}
+.modal .masar-capture-modal button.mod-cta { background-color: #0c7768; color: #fff; }
+.modal .masar-capture-modal button.mod-cta:hover { background-color: #075e55; }
+.modal .masar-capture-modal button[aria-pressed="true"] { background-color: #a54232; color: #fff; }
