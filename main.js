@@ -327,15 +327,26 @@ function readTasks(data) {
   const lines = data.split(/\r?\n/),
     rows = [],
     seen = new Map(),
-    areas = [];
+    areas = [],
+    urgent = new Set();
+  const marked = [false, false, false];
   let section = "",
+    sub = "",
     group = "",
     groupAt = 0;
   for (let n = 0; n < lines.length; n++) {
-    const heading = lines[n].match(/^(##|###) (.+)$/);
+    const heading = lines[n].match(/^(##|###|####) (.+)$/);
     if (heading) {
-      if (heading[1] === "##") section = heading[2].trim();
-      group = heading[1] === "##" ? "" : plain(heading[2]);
+      const level = heading[1].length - 2,
+        name = headName(heading[2]);
+      if (!level) {
+        section = name;
+        sub = group = "";
+      } else if (level === 1) sub = group = plain(name);
+      else group = sub ? sub + SEP + plain(name) : plain(name);
+      marked[level] = /#أولوية\/عاجلة\s*$/.test(heading[2]) && section !== INBOX_SECTION && section !== DONE_SECTION;
+      marked.fill(false, level + 1);
+      if (marked[level]) urgent.add(pathKey(section, group));
       groupAt = n;
     }
     const m = lines[n].match(TASK);
@@ -343,7 +354,8 @@ function readTasks(data) {
     let end = n + 1;
     while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
     const t = parseTask(m, lines.slice(n + 1, end), section);
-    Object.assign(t, { group, groupAt });
+    // under: urgent because one of its categories is, not by its own line.
+    Object.assign(t, { group, groupAt, under: marked.includes(true) });
     if (t.title) {
       let hash = 2166136261;
       for (const ch of t.title) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
@@ -356,9 +368,75 @@ function readTasks(data) {
     }
     n = end - 1;
   }
-  return { lines, rows, areas, tasks: rows.map((r) => r.t) };
+  return { lines, rows, areas, urgent: [...urgent], tasks: rows.map((r) => r.t) };
 }
 const oneLine = (s) => String(s).replace(/[\r\n]+/g, " ").trim();
+// A category path is "sub" or "sub › sub-sub" (### and #### headings).
+const SEP = " › ",
+  URGENT = " #أولوية/عاجلة";
+const headName = (s) => s.replace(/\s+#أولوية\/\S+\s*$/, "").trim();
+const headLevel = (l) => l.match(/^(#{1,4}) /)?.[1].length || 9;
+const pathKey = (area, group) => (group ? area + SEP + group : area);
+const isHot = (t) => t.priority === 3 || !!t.under;
+function headEnd(lines, at) {
+  let j = at + 1;
+  while (j < lines.length && headLevel(lines[j]) > headLevel(lines[at])) j++;
+  return j;
+}
+// The heading of a category path, as far as it exists: [its line, sub-levels found].
+function findHead(lines, area, path) {
+  let at = lines.findIndex((l) => headLevel(l) === 2 && headName(l.slice(3)) === (area || INBOX_SECTION)),
+    found = 0;
+  while (at >= 0 && found < path.length) {
+    const end = headEnd(lines, at);
+    let j = at + 1;
+    while (j < end && !(headLevel(lines[j]) === found + 3 && plain(headName(lines[j].slice(found + 4))) === path[found])) j++;
+    if (j === end) break;
+    at = j;
+    found++;
+  }
+  return [at, found];
+}
+// Every category and sub-category that holds tasks, parents before children.
+function categoryPaths(tasks) {
+  const seen = new Map();
+  for (const t of tasks) {
+    if (!t.area) continue;
+    if (!seen.has(t.area)) seen.set(t.area, new Set());
+    const parts = t.group ? t.group.split(SEP) : [];
+    for (let i = 1; i <= parts.length; i++) seen.get(t.area).add(parts.slice(0, i).join(SEP));
+  }
+  return seen;
+}
+// The options of a category picker, for the add dialog and the edit form.
+// A value is [area, group, isNew]; a new one takes its name from the field beside it.
+function pickerOptions(doc, select, tasks, area = "", group = "") {
+  const option = (value, text) =>
+    Object.assign(doc.createElement("option"), { value: JSON.stringify(value), textContent: text });
+  select.replaceChildren(option(["", "", false], INBOX_SECTION + " (بدون تصنيف)"), option([null, "", true], "＋ تصنيف جديد"));
+  for (const [name, groups] of categoryPaths(tasks)) {
+    const box = Object.assign(doc.createElement("optgroup"), { label: name });
+    box.append(option([name, "", false], name + " (عام)"));
+    const all = [...groups];
+    for (const top of all.filter((g) => !g.includes(SEP))) {
+      box.append(option([name, top, false], name + SEP + top));
+      for (const g of all.filter((g) => g.startsWith(top + SEP))) box.append(option([name, g, false], name + SEP + g));
+      box.append(option([name, top, true], "＋ فرعي فرعي جديد تحت " + top));
+    }
+    box.append(option([name, "", true], "＋ تصنيف فرعي جديد في " + name));
+    select.append(box);
+  }
+  const wanted = JSON.stringify([area, group, false]);
+  if ([...select.options].some((o) => o.value === wanted)) select.value = wanted;
+}
+// The chosen category, or null when a new one still needs its name.
+function resolvePath(value, typed) {
+  const [area, group, isNew] = JSON.parse(value);
+  if (!isNew) return { area, group };
+  const name = plain(oneLine(typed).replace(/[›#]/g, " ")).replace(/\s+/g, " ").trim();
+  if (!name) return null;
+  return area === null ? { area: name, group: "" } : { area, group: group ? group + SEP + name : name };
+}
 function headLine(marker, t, title) {
   const mark = t.archived ? CANCELLED : marks[t.status];
   return [
@@ -385,43 +463,37 @@ const noteLines = (note) =>
 const subLine = (s) => "     - [" + (s.done ? "x" : " ") + "] " + oneLine(s.title);
 // Where a new or moved task goes: the top of a section that has sub-headings, else its end.
 function placeTask(lines, area, block, group = "") {
-  const name = area || INBOX_SECTION;
-  let head = lines.findIndex((l) => l.match(/^## (.+)$/)?.[1].trim() === name);
-  if (head < 0) {
+  const name = area || INBOX_SECTION,
+    path = group ? group.split(SEP) : [];
+  let [at, found] = findHead(lines, area, path);
+  if (at < 0) {
     const firstTask = lines.findIndex((l) => TASK.test(l));
-    let at = area ? lines.findIndex((l) => l.trim() === "## " + DONE_SECTION) : firstTask;
-    if (!area) while (at > 0 && !lines[at].startsWith("## ")) at--;
-    if (at < 0) at = lines.length;
-    lines.splice(at, 0, "## " + name, "", ...block, "");
+    let spot = area ? lines.findIndex((l) => l.trim() === "## " + DONE_SECTION) : firstTask;
+    if (!area) while (spot > 0 && !lines[spot].startsWith("## ")) spot--;
+    if (spot < 0) spot = lines.length;
+    lines.splice(spot, 0, "## " + name, "");
+    at = spot;
+    found = 0;
+  }
+  const stop = headEnd(lines, at);
+  if (found < path.length) {
+    // Headings that do not exist yet go at the end of their parent.
+    let e = stop;
+    while (e > at + 1 && !lines[e - 1].trim()) e--;
+    const heads = path.slice(found).flatMap((part, k) => ["", "#".repeat(found + k + 3) + " " + part]);
+    lines.splice(e, 0, ...heads, "", ...block);
     return;
   }
-  if (group) {
-    // A task captured into a sub-section goes to that sub-section's end.
-    let i = head + 1;
-    while (i < lines.length && !lines[i].startsWith("## ") && !(lines[i].startsWith("### ") && plain(lines[i].slice(4)) === group)) i++;
-    if (lines[i]?.startsWith("### ")) {
-      let e = i + 1;
-      while (e < lines.length && !lines[e].startsWith("##")) e++;
-      while (!lines[e - 1].trim()) e--;
-      lines.splice(e, 0, ...(e === i + 1 ? [""] : []), ...block);
-      return;
-    }
-    // A sub-category that does not exist yet goes at the end of its section.
-    let e = head + 1;
-    while (e < lines.length && !lines[e].startsWith("## ")) e++;
-    while (e > head + 1 && !lines[e - 1].trim()) e--;
-    lines.splice(e, 0, "", "### " + group, "", ...block);
+  // A task goes after the category's own tasks, before its sub-categories.
+  let child = at + 1;
+  while (child < stop && headLevel(lines[child]) === 9) child++;
+  if (!path.length && child < stop) {
+    lines.splice(child, 0, ...block, "");
     return;
   }
-  let end = head + 1,
-    sub = -1;
-  for (; end < lines.length && !lines[end].startsWith("## "); end++)
-    if (sub < 0 && lines[end].startsWith("### ")) sub = end;
-  if (sub >= 0) lines.splice(sub, 0, ...block, "");
-  else {
-    while (end > head + 1 && !lines[end - 1].trim()) end--;
-    lines.splice(end, 0, ...(end === head + 1 ? [""] : []), ...block);
-  }
+  let e = child;
+  while (e > at + 1 && !lines[e - 1].trim()) e--;
+  lines.splice(e, 0, ...(e === at + 1 ? [""] : []), ...block);
 }
 function updateTasks(text, previous, next) {
   if (next?.type === "area-operation") throw Error("التصنيفات هي عناوين الأقسام: عدّلها من الملف نفسه.");
@@ -432,6 +504,13 @@ function updateTasks(text, previous, next) {
     const row = rows.find((r) => r.t.id === next.id);
     if (!row) throw Error("تغيّرت المهمة أو انحذفت. افتحها من جديد.");
     lines.splice(row.n, row.end - row.n);
+    return lines.join(eol);
+  }
+  if (next.type === "urgent-head") {
+    const path = next.group ? next.group.split(SEP) : [];
+    const [at, found] = findHead(lines, next.area, path);
+    if (!next.area || at < 0 || found < path.length) throw Error("تغيّر التصنيف في الملف. حاول مرة ثانية.");
+    lines[at] = "#".repeat(headLevel(lines[at])) + " " + headName(lines[at].replace(/^#+ /, "")) + (next.urgent ? URGENT : "");
     return lines.join(eol);
   }
   if (!next.title.trim() || !Object.hasOwn(states, next.status)) throw Error("اكتب عنوانًا للمهمة.");
@@ -488,9 +567,9 @@ function updateTasks(text, previous, next) {
     if (i < 0) block.push(...line);
     else block.splice(i, 1, ...line);
   }
-  if (t.area !== old.area) {
+  if (t.area !== old.area || (t.group || "") !== (old.group || "")) {
     lines.splice(row.n, row.end - row.n);
-    placeTask(lines, t.area, block);
+    placeTask(lines, t.area, block, t.group);
   } else lines.splice(row.n, row.end - row.n, ...block);
   const result = lines.join(eol);
   const saved = readTasks(result).rows.filter((r) => r.t.title === plain(oneLine(t.title)));
@@ -610,7 +689,7 @@ function row(t, card = false, isSelected = false, draggable = card) {
   let d = nextDate(t),
     late = overdue(t) || (d && d < today() && t.status !== "done");
   const last = t.history.filter((h) => h.from).at(-1);
-  return `<article class="task ${card ? "card" : ""} ${isSelected ? "chosen" : ""}" data-id="${t.id}" ${draggable ? 'draggable="true"' : ""}>
+  return `<article class="task ${card ? "card" : ""} ${isSelected ? "chosen" : ""} ${isHot(t) ? "urgent" : ""}" data-id="${t.id}" ${draggable ? 'draggable="true"' : ""}>
  <button type="button" class="row-body" data-a="open">
  <span class="maincopy"><span class="title">${t.priority >= 2 ? `<span class="flag p${t.priority}" title="${levels[t.priority]}">${icon("Flag", 15)}</span>` : ""}${esc(t.title)}</span>
  ${t.next || (t.status === "waiting" && t.owner) ? `<span class="summary">${esc(t.status === "waiting" && t.owner ? "بانتظار " + t.owner : t.next)}</span>` : ""}
@@ -620,6 +699,7 @@ function row(t, card = false, isSelected = false, draggable = card) {
  ${t.archived ? "مؤرشفة" : ""}</span>
  ${subsText(t) ? `<span class="notes subs">${esc(subsText(t))}</span>` : ""}</span>
  </button>
+ <button type="button" class="flagbtn" data-a="hot" aria-pressed="${t.priority === 3}" aria-label="عاجل" title="عاجل">${icon("Flag", 15)}</button>
  <div class="inline-state">${badge(t.status)}${icon("ChevronDown", 13)}<select aria-label="تغيير حالة ${esc(t.title)}" data-switch="${t.id}">${choices(t.status)}</select></div>
  </article>`;
 }
@@ -639,7 +719,7 @@ function detail(t, drawer = false, edit = false, media = null) {
     t.priority,
   )}</select></label></div>
   <label>الخطوة التالية أو نقطة الرجوع<textarea name="next" placeholder="وين وقفت؟ شو أول إشي رح تعمله؟" rows="2">${esc(t.next)}</textarea></label>
-  <div class="pair"><label>التصنيف<input list="areas" name="area" value="${esc(t.area)}" placeholder="اختياري"></label><label>الموعد<input type="date" lang="en-GB" dir="ltr" name="due" value="${esc(t.due)}"></label></div>
+  <div class="pair">${t.file ? `<label>التصنيف<select name="path" data-area="${esc(t.area)}" data-group="${esc(t.group)}"></select><input type="text" name="newGroup" maxlength="64" placeholder="اسم التصنيف الجديد" aria-label="اسم التصنيف الجديد" hidden></label>` : `<label>التصنيف<input list="areas" name="area" value="${esc(t.area)}" placeholder="اختياري"></label>`}<label>الموعد<input type="date" lang="en-GB" dir="ltr" name="due" value="${esc(t.due)}"></label></div>
   ${scheduleForm(t)}<div class="pair"><label>بانتظار<input name="owner" value="${esc(t.owner)}" placeholder="شخص أو شرط"></label><label>موعد المتابعة<input type="date" lang="en-GB" dir="ltr" name="follow" value="${esc(t.follow)}"></label></div>
   <label>ملاحظات<textarea name="note" rows="3">${esc(t.note)}</textarea></label>
   <div class="actions"><button class="primary" type="submit">${icon("Check")}حفظ التعديلات</button><button type="button" data-a="cancel" class="outline">إلغاء</button></div>
@@ -648,10 +728,11 @@ function detail(t, drawer = false, edit = false, media = null) {
   return (
     header +
     `<div class="viewdetail">
- <div class="breadcrumb">${t.area ? esc(t.area) : "غير مصنّف"} ${t.archived ? " · مؤرشفة" : ""}</div>
+ <div class="breadcrumb">${t.area ? esc(t.area) + (t.group ? SEP + esc(t.group) : "") : "غير مصنّف"} ${t.archived ? " · مؤرشفة" : ""}</div>
  <h2>${esc(t.title)}</h2>
  ${player(t, media)}<div class="props"><div class="inline-state">${badge(t.status)}${icon("ChevronDown", 14)}<select aria-label="الحالة الحالية" data-switch="${t.id}">${choices(t.status)}</select></div>
- ${t.priority ? `<span class="flag p${t.priority}">${icon("Flag", 15)}${levels[t.priority]}</span>` : ""}
+ <button type="button" class="flagbtn wide" data-a="hot" aria-pressed="${t.priority === 3}">${icon("Flag", 15)}عاجل</button>
+ ${t.priority && t.priority !== 3 ? `<span class="flag p${t.priority}">${icon("Flag", 15)}${levels[t.priority]}</span>` : ""}
  </div>${scheduleDetail(t)}
  ${t.owner || t.follow ? `<div class="waitline">${icon("Clock3", 16)} ${esc([t.owner, t.follow].filter(Boolean).join(" · "))}</div>` : ""}
  <button class="step" data-a="edit-next"><small>${icon("CornerDownLeft", 15)} الخطوة التالية</small><span>${esc(t.next) || "أضف خطوة أو سجّل أين توقفت"}</span></button>
@@ -740,15 +821,16 @@ const palettes = [
   ["BookOpen", "#227961"],
   ["GraduationCap", "#9a60b5"],
 ];
-const mapCSS = "\n.mindmap { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font-family: var(--ui); padding-top: env(safe-area-inset-top); }\n.mapbar, .mapsecs { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; flex: none; }\n.mapbar button, .mapsecs button { flex: none; white-space: nowrap; min-height: 40px; min-width: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }\n.mapsecs button[aria-pressed=true] { background: var(--brand); border-color: var(--brand); color: #fff; }\n.canvas { flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; padding: 20px; border-top: 1px solid var(--line); }\n.canvas > .branch { width: max-content; margin-inline: auto; }\n.leaves { display: grid; grid-template-columns: repeat(var(--cols), 220px); gap: 6px; padding: 6px; border: 1px dashed var(--accent, var(--brand)); border-radius: 12px; }\n.branch { display: flex; align-items: center; position: relative; }\n.kids { display: flex; flex-direction: column; position: relative; margin-inline-start: 24px; }\n.kids::before { content: \"\"; position: absolute; top: 50%; inset-inline-start: -24px; width: 24px; border-top: 2px solid var(--accent, var(--brand)); }\n.kids > .branch { padding-block: 3px; padding-inline-start: 18px; }\n.kids > .branch::before { content: \"\"; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; border-inline-start: 2px solid var(--accent, var(--brand)); }\n.kids > .branch:first-child::before { top: 50%; }\n.kids > .branch:last-child::before { bottom: 50%; }\n.kids > .branch::after { content: \"\"; position: absolute; inset-inline-start: 0; top: 50%; width: 18px; border-top: 2px solid var(--accent, var(--brand)); }\n.canvas:focus, .canvas:focus-visible { outline: none; }\n.node { direction: rtl; flex: none; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; text-align: right; white-space: nowrap; padding: 7px 12px; border: 2px solid var(--accent, var(--brand)); border-radius: 10px; background: var(--surface); color: var(--ink); cursor: pointer; }\n.node.root { background: var(--brand); color: #fff; font-size: 22px; font-weight: 700; cursor: default; }\n.node.cat { background: var(--accent); color: #fff; font-size: 17px; font-weight: 700; }\n.node.sub { font-weight: 700; }\n.node.leaf { width: 100%; white-space: normal; border-width: 1px; font-size: 13px; }\n.node.leaf.doing { border-width: 3px; }\n.node.leaf.done { opacity: .55; text-decoration: line-through; }\n";
-function areaTabs(names, tasks, chosen, archived) {
+const flagCSS = "\n.flagbtn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; }\n.flagbtn.wide { padding: 0 10px; }\n.flagbtn[aria-pressed=true], .hotchip[aria-pressed=true] { background: #b03a2e !important; border-color: #b03a2e !important; color: #fff !important; }\n.flagbtn[hidden] { display: none; }\n.task.urgent { border-inline-start: 4px solid #c0392b; }\n#capture .more-add { background: #e4f4ef; color: #095d50; }\n.hotmark { color: #c0392b; display: inline-flex; }\n.subhead { display: flex; align-items: center; gap: 8px; }\n";
+const mapCSS = "\n.mindmap { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font-family: var(--ui); padding-top: env(safe-area-inset-top); }\n.mapbar, .mapsecs { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; flex: none; }\n.mapbar button, .mapsecs button { flex: none; white-space: nowrap; min-height: 40px; min-width: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }\n.mapsecs button[aria-pressed=true] { background: var(--brand); border-color: var(--brand); color: #fff; }\n.canvas { flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; padding: 20px; border-top: 1px solid var(--line); }\n.canvas > .branch { width: max-content; margin-inline: auto; }\n.leaves { display: grid; grid-template-columns: repeat(var(--cols), 220px); gap: 6px; padding: 6px; border: 1px dashed var(--accent, var(--brand)); border-radius: 12px; }\n.branch { display: flex; align-items: center; position: relative; }\n.kids { display: flex; flex-direction: column; position: relative; margin-inline-start: 24px; }\n.kids::before { content: \"\"; position: absolute; top: 50%; inset-inline-start: -24px; width: 24px; border-top: 2px solid var(--accent, var(--brand)); }\n.kids > .branch { padding-block: 3px; padding-inline-start: 18px; }\n.kids > .branch::before { content: \"\"; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; border-inline-start: 2px solid var(--accent, var(--brand)); }\n.kids > .branch:first-child::before { top: 50%; }\n.kids > .branch:last-child::before { bottom: 50%; }\n.kids > .branch::after { content: \"\"; position: absolute; inset-inline-start: 0; top: 50%; width: 18px; border-top: 2px solid var(--accent, var(--brand)); }\n.canvas:focus, .canvas:focus-visible { outline: none; }\n.node { direction: rtl; flex: none; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; text-align: right; white-space: nowrap; padding: 7px 12px; border: 2px solid var(--accent, var(--brand)); border-radius: 10px; background: var(--surface); color: var(--ink); cursor: pointer; }\n.node.root { background: var(--brand); color: #fff; font-size: 22px; font-weight: 700; cursor: default; }\n.node.cat { background: var(--accent); color: #fff; font-size: 17px; font-weight: 700; }\n.node.sub { font-weight: 700; }\n.node.leaf { width: 100%; white-space: normal; border-width: 1px; font-size: 13px; }\n.node.leaf.doing { border-width: 3px; }\n.node.hot { border-color: #c0392b; box-shadow: 0 0 0 2px #c0392b; }\n.nodebox, .leafbox { display: flex; align-items: center; gap: 4px; flex: none; }\n.leafbox .node { flex: 1; min-width: 0; }\n.pin { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; font: inherit; }\n.pin[aria-pressed=true] { background: #b03a2e; border-color: #b03a2e; color: #fff; }\n.mapbar button[aria-pressed=true] { background: #b03a2e; border-color: #b03a2e; color: #fff; }\n.node.leaf.done { opacity: .55; text-decoration: line-through; }\n";
+function areaTabs(names, tasks, chosen, archived, urgent = new Set()) {
   const rows = tasks.filter((t) => !!t.archived === archived);
   return [null, ...names, ""]
     .map((name, index) => {
       const n = rows.filter((t) => areaMatch(t, name)).length;
       const [svg, tint] = areaStyles.get(name) || palettes[(index - 1) % palettes.length];
       const title = name === null ? "الكل" : name || "غير مصنّف";
-      return `<button type="button" class="category" data-a="area" data-offset="${index}" aria-pressed="${chosen === name}" title="${esc(title)}" style="--accent:${tint}">${icon(svg, 16)}<span>${esc(title)}</span><b>${count(n)}</b></button>`;
+      return `<button type="button" class="category" data-a="area" data-offset="${index}" aria-pressed="${chosen === name}" title="${esc(title)}" style="--accent:${tint}">${icon(svg, 16)}<span>${esc(title)}</span>${urgent.has(name) ? `<i class="hotmark">${icon("Flag", 13)}</i>` : ""}<b>${count(n)}</b></button>`;
     })
     .join("");
 }
@@ -1422,9 +1504,11 @@ function attachBoard(
 ) {
   const doc = host.ownerDocument,
     win = doc.defaultView;
+  // openCapture replaces the quick field (phones); format.add only adds buttons (desktop).
+  const addAt = openCapture || format.add;
   const touchInput = win.matchMedia("(any-pointer: coarse)");
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `<style>${boardCSS}</style><main dir="rtl" lang="ar-u-nu-latn">
+  shadow.innerHTML = `<style>${boardCSS}${flagCSS}</style><main dir="rtl" lang="ar-u-nu-latn">
   <div class="mast"><div class="brand"><i>${icon("Route", 24)}</i>مسار <b>مهامي</b></div>
   <div class="day"></div></div>
   <div id="conflicts" role="alert" hidden></div>
@@ -1433,9 +1517,9 @@ function attachBoard(
      <button type="button" data-a="capture-text"><span>اكتب فكرة أو أملِها</span><span aria-hidden="true">+</span></button>
      <button type="button" data-a="capture-audio" aria-label="ابدأ تسجيلًا صوتيًا">${icon("Mic", 20)}</button>
    </div>` : ""}
-   <form id="capture" ${openCapture ? "hidden" : ""}>${icon("Plus", 21)}<slot name="quick"></slot>${micButton()}<button type="submit" aria-label="أضف للوارد">${icon("ArrowLeft", 20)}</button></form>${voicePanel()}</div></section>
+   <form id="capture" ${openCapture ? "hidden" : ""}>${icon("Plus", 21)}<slot name="quick"></slot>${addAt && !openCapture ? `<button type="button" data-a="capture-full" class="more-add" aria-label="مهمة بتصنيف وتفاصيل" title="مهمة بتصنيف وتفاصيل">${icon("Tag", 18)}</button>` : ""}${micButton()}<button type="submit" aria-label="أضف للوارد">${icon("ArrowLeft", 20)}</button></form>${voicePanel()}</div></section>
   <section class="areaNav" aria-label="التصنيفات">
-  <div class="areaHead"><strong>${icon("Tag", 15)} التصنيفات</strong><div><button data-a="area-edit" hidden>${icon("Pencil", 14)}تعديل التصنيف</button><button data-a="area-new">${icon("Plus", 16)}تصنيف جديد</button></div></div>
+  <div class="areaHead"><strong>${icon("Tag", 15)} التصنيفات</strong><div><button data-a="hothead" data-group="" id="hotarea" class="flagbtn wide" hidden>${icon("Flag", 14)}تصنيف عاجل</button><button data-a="area-edit" hidden>${icon("Pencil", 14)}تعديل التصنيف</button><button data-a="area-new">${icon("Plus", 16)}تصنيف جديد</button></div></div>
   <div id="areaTabs" role="group" aria-label="تصفية حسب التصنيف"></div>
   <form id="categoryForm" hidden>
    <input aria-label="اسم التصنيف" id="categoryName" placeholder="اسم التصنيف" maxlength="64" required autocomplete="off">
@@ -1484,6 +1568,7 @@ function attachBoard(
     startState,
   );
   let categories = [],
+    urgentHeads = new Set(),
     editArea = null,
     editMembers = [],
     drills = [],
@@ -1520,6 +1605,7 @@ function attachBoard(
       (t) =>
         (ui.view === "archive" ? t.archived : !t.archived) &&
         areaMatch(t, ui.area) &&
+        (!ui.urgentOnly || !["list", "archive", "board"].includes(ui.view) || isHot(t)) &&
         (!query || txt(searchText(t)).includes(query)),
     );
     const priority = (a, b) => b.priority - a.priority,
@@ -1542,7 +1628,11 @@ function attachBoard(
     if (ui.sort === "fresh") a.sort(fresh);
     else if (ui.sort === "priority") a.sort(priority);
     else if (ui.sort === "due") a.sort(bydate);
-    else a.sort((a, b) => rank(a) - rank(b) || priority(a, b) || bydate(a, b));
+    else {
+      // What is being done, then everything urgent, then the usual order.
+      const tier = (t) => (t.status === "doing" ? 0 : t.status === "done" ? 3 : isHot(t) ? 1 : 2);
+      a.sort((a, b) => tier(a) - tier(b) || rank(a) - rank(b) || priority(a, b) || bydate(a, b));
+    }
     return a;
   };
   function flash(msg, error = false) {
@@ -1569,6 +1659,12 @@ function attachBoard(
     poproot = null;
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   }
+  const headFlag = (area, group) =>
+    `<button type="button" class="flagbtn" data-a="hothead" data-area="${esc(area)}" data-group="${esc(group)}" aria-pressed="${urgentHeads.has(pathKey(area, group))}" aria-label="عاجل" title="عاجل">${icon("Flag", 14)}</button>`;
+  function fillPickers(root) {
+    for (const select of root.querySelectorAll('select[name="path"]:empty'))
+      pickerOptions(doc, select, tasks, select.dataset.area, select.dataset.group);
+  }
   function showPane() {
     const task = ui.edit || selected();
     if (!ui.drawer || !task) {
@@ -1581,7 +1677,7 @@ function attachBoard(
       popup.className = "masar-overlay";
       doc.body.append(popup);
       poproot = popup.attachShadow({ mode: "open" });
-      poproot.innerHTML = `<style>${boardCSS}</style><div class="overlay" dir="rtl" lang="ar-u-nu-latn"><section class="sheet" role="dialog" tabindex="-1" aria-label="تفاصيل المهمة" aria-modal="true"></section><div class="hint" role="status"></div></div>`;
+      poproot.innerHTML = `<style>${boardCSS}${flagCSS}</style><div class="overlay" dir="rtl" lang="ar-u-nu-latn"><section class="sheet" role="dialog" tabindex="-1" aria-label="تفاصيل المهمة" aria-modal="true"></section><div class="hint" role="status"></div></div>`;
       const viewport = win.visualViewport;
       if (viewport && win.matchMedia("(pointer: coarse)").matches) {
         const fitToViewport = () => {
@@ -1611,6 +1707,7 @@ function attachBoard(
       focused = !!poproot.activeElement;
     el.dataset.view = view;
     el.innerHTML = detail(task, true, !!ui.edit, media) + $("#areas").outerHTML;
+    fillPickers(el);
     el.scrollTop = same ? top : 0;
     if (!touchInput.matches && (!same || focused)) el.focus({ preventScroll: true });
   }
@@ -1642,7 +1739,11 @@ function attachBoard(
     const active = tasks.find((t) => t.status === "doing" && !t.archived && areaMatch(t, ui.area));
     const bar = $("#areaTabs"),
       offset = bar.scrollLeft;
-    bar.innerHTML = areaTabs(areas, tasks, ui.area, ui.view === "archive");
+    bar.innerHTML = areaTabs(areas, tasks, ui.area, ui.view === "archive", urgentHeads);
+    const hotArea = $("#hotarea");
+    hotArea.hidden = !(format.file && ui.area);
+    hotArea.dataset.area = ui.area || "";
+    hotArea.setAttribute("aria-pressed", String(urgentHeads.has(ui.area)));
     bar.scrollLeft = offset;
     $('[data-a="area-edit"]').hidden = !ui.area || !!format.file;
     quick.placeholder = ui.area
@@ -1676,9 +1777,11 @@ function attachBoard(
     if (!showChips) ui.filter = "all";
     const c = $("#chips"),
       scroll = c.scrollLeft;
-    c.hidden = !showChips;
+    c.hidden = !showChips && ui.view !== "board";
+    const hotChip = `<button data-a="hotonly" class="hotchip" aria-pressed="${!!ui.urgentOnly}">${icon("Flag", 13)} العاجل</button>`;
+    if (ui.view === "board") c.innerHTML = hotChip;
     if (showChips)
-      c.innerHTML = ["all", ...order]
+      c.innerHTML = hotChip + ["all", ...order]
         .map((k) => {
           const n = k === "all" ? all.length : all.filter((t) => t.status === k).length;
           return `<button data-a="chip" data-chip="${k}" aria-pressed="${ui.filter === k}" ${k !== "all" ? swatch(k) : ""}>${k === "all" ? "الكل" : states[k][0]} <b>${count(n)}</b></button>`;
@@ -1687,7 +1790,7 @@ function attachBoard(
     c.scrollLeft = scroll;
     const rows = all.filter((t) => ui.filter === "all" || ui.filter === t.status);
     const grouped = format.file && ui.area && ui.view === "list";
-    if (grouped) rows.sort((a, b) => a.groupAt - b.groupAt);
+    if (grouped) rows.sort((a, b) => !!b.under - !!a.under || a.groupAt - b.groupAt || isHot(b) - isHot(a));
     const pageKey = [ui.view, ui.area, ui.filter, ui.q, ui.sort].join("|");
     if (pageKey !== ui.pageKey) Object.assign(ui, { pageKey, limit: 50 });
     const paged = (list, draw) =>
@@ -1697,7 +1800,7 @@ function attachBoard(
         : "");
     const subhead = (t, i) =>
       grouped && t.group && t.group !== rows[i - 1]?.group
-        ? '<h3 class="subhead">' + esc(t.group) + " · " + count(rows.filter((r) => r.group === t.group).length) + "</h3>"
+        ? '<h3 class="subhead">' + esc(t.group) + " · " + count(rows.filter((r) => r.group === t.group).length) + headFlag(ui.area, t.group) + "</h3>"
         : "";
     const lastList = $(".list")?.scrollTop || 0,
       container = $("#body"),
@@ -1785,6 +1888,7 @@ function attachBoard(
       renderDate = today();
       tasks = result.tasks;
       categories = result.areas;
+      urgentHeads = new Set(result.urgent);
       render();
     } catch (e) {
       flash(e.message, true);
@@ -1800,6 +1904,7 @@ function attachBoard(
       previousText = text;
       tasks = data.tasks;
       categories = data.areas;
+      urgentHeads = new Set(data.urgent);
       if (!prev) {
         quick.value = "";
         ui.quick = "";
@@ -1810,7 +1915,7 @@ function attachBoard(
       }
       const wasEditing = !!ui.edit;
       drillIndex = null;
-      ui.id = next.id;
+      ui.id = next.id || ui.id;
       ui.edit = null;
       if (next.type === "delete" || next.archived || prev?.archived || !prev) {
         ui.drawer = false;
@@ -1875,6 +1980,7 @@ function attachBoard(
       ++seq;
       tasks = data.tasks;
       categories = data.areas;
+      urgentHeads = new Set(data.urgent);
       pickArea(after || null);
       flash(after ? "حُفظ التصنيف" : "أزيل التصنيف وبقيت المهام");
     } catch (e) {
@@ -1887,12 +1993,15 @@ function attachBoard(
   // the note, reading the same tasks and editing them through the same drawer.
   let mapEl = null,
     maproot = null;
-  const mapState = { section: null, closed: new Set(), zoom: 0 };
+  const mapState = { section: null, closed: new Set(), zoom: 0, hot: false };
   const mapName = (name) => name || "أفكار عابرة";
   const mapData = () => {
-    const live = tasks.filter((t) => !t.archived).sort((a, b) => (a.groupAt || 0) - (b.groupAt || 0));
+    const live = tasks
+      .filter((t) => !t.archived && (!mapState.hot || isHot(t)))
+      .sort((a, b) => (a.groupAt || 0) - (b.groupAt || 0));
     const all = [...categories, ""];
-    return { live, all, names: all.filter((n) => live.some((t) => (t.area || "") === n)) };
+    const names = all.filter((n) => live.some((t) => (t.area || "") === n));
+    return { live, all, names: names.sort((a, b) => urgentHeads.has(b) - urgentHeads.has(a)) };
   };
   function closeMap() {
     mapEl?.remove();
@@ -1906,24 +2015,44 @@ function attachBoard(
       top = box.scrollTop;
     if (mapState.section !== null && !names.includes(mapState.section)) mapState.section = null;
     // The tasks of one (sub-)category sit in a grid, so the whole map stays near the screen's shape.
+    const pin = (attrs, on) =>
+      `<button type="button" class="pin flag" ${attrs} aria-pressed="${on}" aria-label="عاجل" title="عاجل">${icon("Flag", 13)}</button>`;
     const leaves = (items) =>
       items.length
-        ? `<div class="branch"><div class="leaves" style="--cols:${Math.min(4, Math.ceil(items.length / 3))}">${items.map((t) => `<button type="button" class="node leaf ${t.status}" data-a="open" data-id="${t.id}">${esc(t.title)}</button>`).join("")}</div></div>`
+        ? `<div class="branch"><div class="leaves" style="--cols:${Math.min(4, Math.ceil(items.length / 3))}">${[...items]
+            .sort((a, b) => isHot(b) - isHot(a))
+            .map((t) => `<div class="leafbox"><button type="button" class="node leaf ${t.status}${isHot(t) ? " hot" : ""}" data-a="open" data-id="${t.id}">${esc(t.title)}</button>${pin(`data-a="hot" data-id="${t.id}"`, t.priority === 3)}</div>`)
+            .join("")}</div></div>`
         : "";
-    const branch = (key, name, n, kind, kids, tint = "") => {
-      const shut = mapState.closed.has(key);
-      return `<div class="branch"${tint ? ` style="--accent:${tint}"` : ""}><button type="button" class="node ${kind}" data-a="fold" data-key="${esc(key)}" aria-expanded="${!shut}">${esc(name)} <b>${count(n)}</b>${shut ? " ＋" : ""}</button>${shut ? "" : `<div class="kids">${kids()}</div>`}</div>`;
+    const branch = (key, name, n, kind, kids, tint = "", head = null) => {
+      const shut = mapState.closed.has(key),
+        at = head && `data-area="${esc(head[0])}" data-group="${esc(head[1])}"`;
+      const tools = head
+        ? (head[0] ? pin(`data-a="hothead" ${at}`, urgentHeads.has(key)) : "") +
+          (addAt ? `<button type="button" class="pin" data-a="mapadd" ${at} aria-label="أضف مهمة هنا" title="أضف مهمة هنا">＋</button>` : "")
+        : "";
+      return `<div class="branch"${tint ? ` style="--accent:${tint}"` : ""}><span class="nodebox"><button type="button" class="node ${kind}${urgentHeads.has(key) ? " hot" : ""}" data-a="fold" data-key="${esc(key)}" aria-expanded="${!shut}">${esc(name)} <b>${count(n)}</b>${shut ? " ＋" : ""}</button>${tools}</span>${shut ? "" : `<div class="kids">${kids()}</div>`}</div>`;
     };
     const section = (name) => {
       const list = live.filter((t) => (t.area || "") === name),
         tint = (areaStyles.get(name) || palettes[all.indexOf(name) % palettes.length])[1];
-      return branch(name, mapName(name), list.length, "cat", () =>
-        [...new Set(list.map((t) => t.group || ""))]
-          .map((g) => {
-            const items = list.filter((t) => (t.group || "") === g);
-            return g ? branch(name + "/" + g, g, items.length, "sub", () => leaves(items)) : leaves(items);
-          })
-          .join(""), tint);
+      // depth 0 is the category, 1 a sub-category, 2 a sub-sub-category.
+      const level = (items, group, depth) => {
+        const own = items.filter((t) => (t.group || "") === group);
+        const next = [...new Set(items.filter((t) => (t.group || "") !== group).map((t) => t.group.split(SEP)[depth]))]
+          .map((part) => (group ? group + SEP + part : part))
+          .sort((a, b) => urgentHeads.has(pathKey(name, b)) - urgentHeads.has(pathKey(name, a)));
+        return (
+          leaves(own) +
+          next
+            .map((g) => {
+              const inside = items.filter((t) => t.group === g || (t.group || "").startsWith(g + SEP));
+              return branch(pathKey(name, g), g.split(SEP).at(-1), inside.length, "sub", () => level(inside, g, depth + 1), "", [name, g]);
+            })
+            .join("")
+        );
+      };
+      return branch(name, mapName(name), list.length, "cat", () => level(list, "", 0), tint, [name, ""]);
     };
     // The whole map: the root in the middle, half the tasks on each side. dir=ltr mirrors a side.
     // A sub-category costs about as much height as a few tasks.
@@ -1950,7 +2079,8 @@ function attachBoard(
       button("zoom", "＋", 'data-step="1.25" aria-label="تقريب"') +
       button("fit", "كلها بالشاشة") +
       button("foldall", mapState.closed.size ? "افتح الكل" : "اطوِ المهام") +
-      (openCapture ? button("mapadd", "＋ مهمة") : "");
+      button("hotmap", "⚑ العاجل بس", `aria-pressed="${mapState.hot}"`) +
+      (addAt ? button("mapadd", "＋ مهمة") : "");
     const secs = maproot.querySelector(".mapsecs"),
       offset = secs.scrollLeft;
     secs.innerHTML = [null, ...names]
@@ -1990,7 +2120,7 @@ function attachBoard(
     mapEl.style.zIndex = "45"; // under Obsidian's own dialogs and notices
     doc.body.append(mapEl);
     maproot = mapEl.attachShadow({ mode: "open" });
-    maproot.innerHTML = `<style>${boardCSS}${mapCSS}</style><div class="mindmap" dir="rtl" lang="ar-u-nu-latn"><div class="mapbar"></div><div class="mapsecs"></div><div class="canvas" tabindex="-1"></div></div>`;
+    maproot.innerHTML = `<style>${boardCSS}${flagCSS}${mapCSS}</style><div class="mindmap" dir="rtl" lang="ar-u-nu-latn"><div class="mapbar"></div><div class="mapsecs"></div><div class="canvas" tabindex="-1"></div></div>`;
     connect(maproot);
     const box = maproot.querySelector(".canvas");
     const at = (x, y) => {
@@ -2034,7 +2164,13 @@ function attachBoard(
       }
       return homeMap();
     }
-    if (a === "mapadd") return openCapture?.(mapState.section || "", false);
+    if (a === "mapadd") return addAt?.(node.dataset.area ?? (mapState.section || ""), false, node.dataset.group || "");
+    if (a === "hotmap") {
+      mapState.hot = !mapState.hot;
+      mapState.closed.clear();
+      drawMap();
+      return showMap();
+    }
     if (a === "sec") {
       mapState.section = node.dataset.i === "-1" ? null : mapData().names[node.dataset.i];
       mapState.closed.clear();
@@ -2043,7 +2179,7 @@ function attachBoard(
     }
     if (a === "foldall") {
       if (mapState.closed.size) mapState.closed.clear();
-      else for (const t of mapData().live) mapState.closed.add(t.group ? (t.area || "") + "/" + t.group : t.area || "");
+      else for (const t of mapData().live) mapState.closed.add(pathKey(t.area || "", t.group));
       drawMap();
       return homeMap();
     }
@@ -2202,7 +2338,7 @@ function attachBoard(
         drillIndex = null;
         render();
       }
-      if (root === maproot && /^(mapclose|zoom|fit|sec|foldall|fold|mapadd)$/.test(a)) return mapAction(a, node);
+      if (root === maproot && /^(mapclose|zoom|fit|sec|foldall|fold|mapadd|hotmap)$/.test(a)) return mapAction(a, node);
       if (a === "view" && view === "map") return openMap();
       if (a === "view") {
         drillIndex = null;
@@ -2228,9 +2364,24 @@ function attachBoard(
         ui.filter = "all";
         ui.view = "list";
         ui.filters = false;
+        ui.urgentOnly = false;
         render();
       }
       if (a === "close") close();
+      if (a === "capture-full") addAt(ui.area || "", false, "");
+      if (a === "hot") {
+        // The row, map node or drawer that was tapped, not whatever is selected.
+        const tapped = tasks.find((x) => x.id === getId(node));
+        if (tapped) commit(tapped, change(tapped, { priority: tapped.priority === 3 ? 0 : 3 }), tapped.priority === 3 ? "ما عادت عاجلة" : "صارت عاجلة");
+      }
+      if (a === "hothead") {
+        const urgent = node.getAttribute("aria-pressed") !== "true";
+        commit(true, { type: "urgent-head", area: node.dataset.area, group: node.dataset.group, urgent }, urgent ? "التصنيف صار عاجل" : "التصنيف ما عاد عاجل");
+      }
+      if (a === "hotonly") {
+        ui.urgentOnly = !ui.urgentOnly;
+        render();
+      }
       if (a === "edit" || a === "edit-next") edit(a === "edit-next");
       if (a === "cancel") {
         ui.edit = null;
@@ -2261,12 +2412,21 @@ function attachBoard(
         if (val) commit(null, makeTask(latinDigits(val), { area: ui.area || "" }), "أُضيفت إلى الوارد");
       } else if (e.target.id === "edit" && ui.edit) {
         const obj = Object.fromEntries(new win.FormData(e.target));
+        delete obj.path;
+        delete obj.newGroup;
         for (const k in obj) {
           // FormData uses CRLF. An untouched field keeps its original text.
           obj[k] = latinDigits(obj[k]).replace(/\r\n/g, "\n").trim();
           if (obj[k] === latinDigits(ui.edit[k]).trim()) obj[k] = ui.edit[k] ?? "";
         }
         obj.priority = Number(obj.priority);
+        if (e.target.elements.path) {
+          const chosen = resolvePath(e.target.elements.path.value, e.target.elements.newGroup.value);
+          if (!chosen) return flash("اكتب اسم التصنيف الجديد", true);
+          delete obj.path;
+          delete obj.newGroup;
+          Object.assign(obj, chosen);
+        }
         try {
           scheduleValues(obj, ui.edit);
         } catch (err) {
@@ -2294,6 +2454,11 @@ function attachBoard(
           input.value = t.status;
           move(t, s);
         }
+      }
+      if (input.name === "path") {
+        const fresh = input.form.elements.newGroup;
+        fresh.hidden = !JSON.parse(input.value)[2];
+        if (!fresh.hidden) fresh.focus();
       }
       if (input.id === "sort") {
         drillIndex = null;
@@ -2339,6 +2504,7 @@ function attachBoard(
       const data = format.read(fresh);
       tasks = data.tasks;
       categories = data.areas;
+      urgentHeads = new Set(data.urgent);
       previousText = fresh;
       ui.quick = "";
       quick.value = "";
@@ -2619,9 +2785,11 @@ class RenderBoard extends MarkdownRenderChild {
       this.format.file ? { view: "list" } : {},
       this.plugin.media,
       Platform.isMobile
-        ? (area, voice) => new Capture(this.plugin, this.path, voice, area, this.format.update).open()
+        ? (area, voice, group) => new Capture(this.plugin, this.path, voice, area, this.format.update, group).open()
         : null,
-      this.format,
+      Platform.isMobile
+        ? this.format
+        : { ...this.format, add: (area, voice, group) => new Capture(this.plugin, this.path, voice, area, this.format.update, group).open() },
     );
     this.plugin.views.add(this);
   }
@@ -2631,8 +2799,9 @@ class RenderBoard extends MarkdownRenderChild {
   }
 }
 class Capture extends Modal {
-  constructor(plugin, path, voice, area = "", update = updateNote) {
+  constructor(plugin, path, voice, area = "", update = updateNote, group = "") {
     super(plugin.app);
+    this.group = group;
     this.update = update;
     this.plugin = plugin;
     this.path = path;
@@ -2644,49 +2813,37 @@ class Capture extends Modal {
     el.dir = "rtl";
     el.classList.add("masar-capture-modal");
     this.setTitle("التقط فكرة");
-    el.innerHTML = `<textarea rows="4" aria-label="نص الفكرة" placeholder="اكتب أو أملِ من مايك لوحة المفاتيح…"></textarea>
+    el.innerHTML = `<textarea rows="4" aria-label="نص الفكرة" placeholder="السطر الأول عنوان المهمة، وما بعده تفاصيلها (سطر جديد: Shift+Enter)"></textarea>
       <div class="masar-capture-actions">${micButton()}<button type="button" class="mod-cta">أضف إلى الوارد</button></div>
       ${voicePanel()}`;
     const area = el.querySelector("textarea");
     // A task list can be filed at once; the default is the uncategorised ideas section.
     let picker = null,
       fresh = null;
-    // A null group in an option means "a new sub-category": its name comes from the field.
+    const hot = Object.assign(el.ownerDocument.createElement("label"), { className: "masar-capture-hot" });
+    hot.append(Object.assign(el.ownerDocument.createElement("input"), { type: "checkbox" }), " عاجل");
     const where = () => {
-      const [name, picked] = picker ? JSON.parse(picker.value) : [this.area, ""];
-      const group = picked === null ? plain(oneLine(fresh.value).replace(/^#+/, "")) : picked;
-      return group ? { area: name, group } : { area: name };
+      const chosen = picker ? resolvePath(picker.value, fresh.value) || { area: "", group: "" } : { area: this.area };
+      return hot.firstChild.checked ? { ...chosen, priority: 3 } : chosen;
     };
-    const NAME_IT = "اكتب اسم التصنيف الفرعي الجديد.";
-    const unnamed = () => !!fresh && !fresh.hidden && !where().group;
+    const NAME_IT = "اكتب اسم التصنيف الجديد.";
+    const unnamed = () => !!picker && !resolvePath(picker.value, fresh.value);
     if (this.update === updateTasks) {
       const make = (tag, props) => Object.assign(el.ownerDocument.createElement(tag), props);
-      const option = (name, group, text) => make("option", { value: JSON.stringify([name, group]), textContent: text });
       picker = make("select", { className: "dropdown masar-capture-category" });
       picker.setAttribute("aria-label", "التصنيف");
       picker.style.width = "100%";
-      picker.append(option("", "", INBOX_SECTION + " (بدون تصنيف)"));
-      fresh = make("input", { type: "text", className: "masar-capture-new", placeholder: "اسم التصنيف الفرعي الجديد", maxLength: 64, hidden: true });
-      fresh.setAttribute("aria-label", "اسم التصنيف الفرعي الجديد");
+      pickerOptions(el.ownerDocument, picker, []);
+      fresh = make("input", { type: "text", className: "masar-capture-new", placeholder: "اسم التصنيف الجديد", maxLength: 64, hidden: true });
+      fresh.setAttribute("aria-label", "اسم التصنيف الجديد");
       picker.onchange = () => {
-        fresh.hidden = JSON.parse(picker.value)[1] !== null;
+        fresh.hidden = !JSON.parse(picker.value)[2];
         if (!fresh.hidden) fresh.focus();
       };
       el.prepend(picker, fresh);
       el.querySelector(".mod-cta").textContent = "أضف";
       this.plugin.read(this.path).then((text) => {
-        const areas = new Map();
-        for (const { t } of readTasks(text).rows)
-          if (t.area) {
-            if (!areas.has(t.area)) areas.set(t.area, new Set());
-            if (t.group) areas.get(t.area).add(t.group);
-          }
-        for (const [name, groups] of areas) {
-          const box = make("optgroup", { label: name });
-          box.append(option(name, "", name + " (عام)"), ...Array.from(groups, (g) => option(name, g, name + " › " + g)), option(name, null, "＋ تصنيف فرعي جديد في " + name));
-          picker.append(box);
-        }
-        if (areas.has(this.area)) picker.value = JSON.stringify([this.area, ""]);
+        pickerOptions(el.ownerDocument, picker, readTasks(text).tasks, this.area, this.group);
       }).catch(() => {});
     } else if (this.area) {
       const category = el.ownerDocument.createElement("p");
@@ -2694,6 +2851,7 @@ class Capture extends Modal {
       category.textContent = this.area;
       el.prepend(category);
     }
+    el.querySelector("textarea").after(hot);
     if (Platform.isMobile) this.stopTrackingKeyboard = keepKeyboardFieldVisible(el, el.ownerDocument.defaultView);
     const button = el.querySelector(".mod-cta");
     const store = async (t) => {

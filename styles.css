@@ -157,3 +157,18 @@
 .modal .masar-capture-modal button.mod-cta { background-color: #0c7768; color: #fff; }
 .modal .masar-capture-modal button.mod-cta:hover { background-color: #075e55; }
 .modal .masar-capture-modal button[aria-pressed="true"] { background-color: #a54232; color: #fff; }
+.modal .masar-capture-modal input[type="checkbox"] { accent-color: #0c7768; }
+.modal .masar-capture-modal .masar-capture-hot { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+
+/* The quick field sits in the light DOM, so the theme's grey input rules reach it first. */
+.masar-host > input.masar-entry[type="text"],
+.masar-host > input.masar-entry[type="text"]:hover,
+.masar-host > input.masar-entry[type="text"]:focus {
+  background: #fff;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: #122f35;
+  -webkit-text-fill-color: #122f35;
+}
+.masar-host > input.masar-entry[type="text"]::placeholder { color: #6b7a80; -webkit-text-fill-color: #6b7a80; }

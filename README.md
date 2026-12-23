@@ -2,7 +2,7 @@
 
 An Arabic task board inside an Obsidian note. Capture an idea, set the next step, and follow a task from the inbox to done. Tasks, categories and history stay in your vault. The interface is Arabic and right to left, with 0-9 digits.
 
-**Version 1.6.2** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
+**Version 1.7.0** · [Download](https://github.com/MahmoudZeineddin/masar-board/releases/latest) · [BRAT](https://github.com/TfTHacker/obsidian42-brat)
 
 ## Install (phone or desktop)
 
@@ -41,6 +41,8 @@ The block can also sit at the top of the task file itself (`file:` pointing at t
 Quick capture on a task list asks for the category, and each category offers to create a new sub-category (a `###` heading).
 
 The map tab opens a full-screen mind map: one map of everything, or one per category. Zoom with the buttons or two fingers, tap a category to fold it, tap a task to edit it (the same task file).
+
+Urgent: tap the flag on a task, a category or a sub-category (list, board, drawer or map). A heading carries it as `#أولوية/عاجلة`, and everything under it counts as urgent. A third level uses `####` headings. In the add dialog the first line is the title and the rest are the details.
 
 How the list is read:
 
