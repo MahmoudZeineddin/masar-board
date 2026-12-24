@@ -835,6 +835,23 @@ function areaTabs(names, tasks, chosen, archived, urgent = new Set()) {
     .join("");
 }
 
+// The second row of tabs: the sub-categories of the chosen category. null shows all of it and "" the
+// tasks that sit directly under it. A third level appears once its parent is chosen.
+const groupMatch = (t, key) => key === null || t.group === key || (!!key && !!t.group?.startsWith(key + SEP));
+function groupTabs(area, tasks, chosen, archived, urgent) {
+  const members = tasks.filter((t) => areaMatch(t, area)),
+    rows = members.filter((t) => !!t.archived === archived),
+    paths = [...(categoryPaths(members).get(area) || [])],
+    top = chosen?.split(SEP)[0];
+  if (!paths.length) return "";
+  return [null, ...paths.filter((g) => !g.includes(SEP) || g.startsWith(top + SEP)), ...(members.some((t) => !t.group) ? [""] : [])]
+    .map((key) => {
+      const title = key === null ? "الكل" : key || "بدون فرعي";
+      return `<button type="button" class="category" data-a="group" ${key === null ? "" : `data-group="${esc(key)}"`} aria-pressed="${chosen === key}" title="${esc(title)}"><span>${esc(key?.includes(SEP) ? "› " + key.split(SEP).at(-1) : title)}</span>${key && urgent.has(pathKey(area, key)) ? `<i class="hotmark">${icon("Flag", 13)}</i>` : ""}<b>${count(rows.filter((t) => groupMatch(t, key)).length)}</b></button>`;
+    })
+    .join("");
+}
+
 // Record only after a deliberate tap. The adapter stores the file in this vault.
 const audioPath = (path) =>
   typeof path === "string" &&
@@ -1543,6 +1560,7 @@ const boardCSS =
   "\n.capture-entrypoints {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 8px;\n}\n.capture-entrypoints button {\n  min-height: 46px;\n  border: 1px solid #fff8;\n  border-radius: 8px;\n  background: #f8faf9;\n  color: #193138;\n  font-weight: 650;\n}\n.capture-entrypoints button:first-child {\n  justify-content: space-between;\n  padding: 8px 12px;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: start;\n}\n.capture-entrypoints button:last-child { width: 46px; background: #e6f0eb; }\n.capture-entrypoints button:focus-visible { outline-color: #a0e6d6; }\n" +
   // Snapping pulls the scrollbar back while the user drags it.
   ".lanes,#areaTabs,.planTabs{scroll-snap-type:none}" +
+  "#groupTabs{display:flex;gap:8px;overflow-x:auto;min-width:0;max-width:100%;padding:0 0 7px;scrollbar-width:thin;touch-action:pan-x pan-y pinch-zoom;overscroll-behavior-inline:contain}#groupTabs[hidden]{display:none}#groupTabs .category{height:33px;font-size:13px;border-radius:999px}#groupTabs .category[aria-pressed=true]{background:var(--pale);color:var(--brand);border-color:var(--brand)}#groupTabs .category[aria-pressed=true] b{color:var(--brand)}" +
   ".subhead{margin:0;padding:14px 14px 6px;font-size:14px;color:var(--brand);border-bottom:1px solid var(--line)}" +
   ".notes.subs{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:6px 0 0;font-size:.92em}" +
   "#conflicts{margin:10px 0;padding:10px 12px;border-radius:10px;border:1px solid #c98a2b;background:#fff4df;color:#6b4300;overflow-wrap:anywhere}";
@@ -1625,6 +1643,7 @@ function attachBoard(
   <section class="areaNav" aria-label="التصنيفات">
   <div class="areaHead"><strong>${icon("Tag", 15)} التصنيفات</strong><div><button data-a="hothead" data-group="" id="hotarea" class="flagbtn wide" hidden>${icon("Flag", 14)}تصنيف عاجل</button><button data-a="area-edit" hidden>${icon("Pencil", 14)}تعديل التصنيف</button><button data-a="area-new">${icon("Plus", 16)}تصنيف جديد</button></div></div>
   <div id="areaTabs" role="group" aria-label="تصفية حسب التصنيف"></div>
+  <div id="groupTabs" role="group" aria-label="تصفية حسب التصنيف الفرعي" hidden></div>
   <form id="categoryForm" hidden>
    <input aria-label="اسم التصنيف" id="categoryName" placeholder="اسم التصنيف" maxlength="64" required autocomplete="off">
    <button type="submit" class="primary">حفظ</button><button type="button" data-a="area-cancel" class="outline">إلغاء</button>
@@ -1665,6 +1684,7 @@ function attachBoard(
       drawer: false,
       edit: null,
       area: null,
+      group: null,
       sort: "auto",
       q: "",
       quick: "",
@@ -1692,6 +1712,9 @@ function attachBoard(
     seq = 0,
     typing;
   const selected = () => tasks.find((t) => t.id === ui.id);
+  const inView = (t) => areaMatch(t, ui.area) && groupMatch(t, ui.group);
+  // Where a new task goes: the category and sub-category on screen.
+  const here = () => ({ area: ui.area || "", ...(ui.group ? { group: ui.group } : {}) });
   const getId = (n) => n.closest("[data-id]")?.dataset.id || ui.id;
   const txt = (v) =>
     latinDigits(v)
@@ -1708,7 +1731,7 @@ function attachBoard(
     let a = tasks.filter(
       (t) =>
         (ui.view === "archive" ? t.archived : !t.archived) &&
-        areaMatch(t, ui.area) &&
+        inView(t) &&
         (!ui.urgentOnly || !["list", "archive", "board"].includes(ui.view) || isHot(t)) &&
         (!query || txt(searchText(t)).includes(query)),
     );
@@ -1840,22 +1863,30 @@ function attachBoard(
     $('[data-a="area-new"]').hidden = !!format.file;
     const areas = categories;
     if (ui.area && !areas.includes(ui.area)) ui.area = null;
-    const active = tasks.find((t) => t.status === "doing" && !t.archived && areaMatch(t, ui.area));
+    // A sub-category goes away with its last task or when another category is chosen.
+    if (!ui.area || !tasks.some((t) => inView(t))) ui.group = null;
+    const active = tasks.find((t) => t.status === "doing" && !t.archived && inView(t));
     const bar = $("#areaTabs"),
       offset = bar.scrollLeft;
     bar.innerHTML = areaTabs(areas, tasks, ui.area, ui.view === "archive", urgentHeads);
+    const subs = $("#groupTabs"),
+      subOffset = subs.scrollLeft;
+    subs.innerHTML = ui.area ? groupTabs(ui.area, tasks, ui.group, ui.view === "archive", urgentHeads) : "";
+    subs.hidden = !subs.innerHTML;
+    subs.scrollLeft = subOffset;
     const hotArea = $("#hotarea");
     hotArea.hidden = !(format.file && ui.area);
     hotArea.dataset.area = ui.area || "";
-    hotArea.setAttribute("aria-pressed", String(urgentHeads.has(ui.area)));
+    hotArea.dataset.group = ui.group || "";
+    hotArea.setAttribute("aria-pressed", String(urgentHeads.has(pathKey(ui.area, ui.group))));
     bar.scrollLeft = offset;
     $('[data-a="area-edit"]').hidden = !ui.area || !!format.file;
     quick.placeholder = ui.area
-      ? "أضف فكرة إلى " + latinDigits(ui.area) + "…"
+      ? "أضف فكرة إلى " + latinDigits(ui.group || ui.area) + "…"
       : "اكتب فكرة أو أملِها بلوحة المفاتيح…";
     $("#focus").innerHTML = active
       ? `<div class="hero-label">${icon("CircleDot", 16)} أعمل الآن على</div><button data-a="open" data-id="${active.id}" class="focus-title">${esc(active.title)} ${icon("ChevronLeft", 17)}</button>`
-      : `<div class="hero-label">${icon("Inbox", 16)} ${count(tasks.filter((t) => !t.archived && t.status === "inbox" && areaMatch(t, ui.area)).length)} في الوارد</div><div class="focus-title">ما الذي يدور في بالك؟</div>`;
+      : `<div class="hero-label">${icon("Inbox", 16)} ${count(tasks.filter((t) => !t.archived && t.status === "inbox" && inView(t)).length)} في الوارد</div><div class="focus-title">ما الذي يدور في بالك؟</div>`;
     $(".tabs").innerHTML = [
       ["stats", "ChartNoAxesCombined", "الملخص"],
       ["list", "List", "مهامي"],
@@ -1895,7 +1926,7 @@ function attachBoard(
     const rows = all.filter((t) => ui.filter === "all" || ui.filter === t.status);
     const grouped = format.file && ui.area && ui.view === "list";
     if (grouped) rows.sort((a, b) => !!b.under - !!a.under || a.groupAt - b.groupAt || isHot(b) - isHot(a));
-    const pageKey = [ui.view, ui.area, ui.filter, ui.q, ui.sort].join("|");
+    const pageKey = [ui.view, ui.area, ui.group, ui.filter, ui.q, ui.sort].join("|");
     if (pageKey !== ui.pageKey) Object.assign(ui, { pageKey, limit: 50 });
     const paged = (list, draw) =>
       list.slice(0, ui.limit).map(draw).join("") +
@@ -1914,7 +1945,7 @@ function attachBoard(
     if (ui.view === "stats") {
       const scoped = tasks.filter(
         (t) =>
-          areaMatch(t, ui.area) &&
+          inView(t) &&
           (!ui.q ||
             txt(searchText(t)).includes(txt(ui.q.trim()))),
       );
@@ -2043,8 +2074,9 @@ function attachBoard(
     }
     commit(t, change(t, { status: s }), "انتقلت من " + states[t.status][0] + " إلى " + states[s][0]);
   }
-  function pickArea(key) {
+  function pickArea(key, group = null) {
     ui.area = key;
+    ui.group = group;
     ui.filter = "all";
     ui.id = null;
     drillIndex = null;
@@ -2052,9 +2084,9 @@ function attachBoard(
     $("#categoryForm").hidden = true;
     render();
     if ($(".list")) $(".list").scrollTop = 0;
-    const bar = $("#areaTabs"),
-      button = bar.querySelector("[aria-pressed=true]");
-    if (button) {
+    for (const bar of [$("#areaTabs"), $("#groupTabs")]) {
+      const button = bar.querySelector("[aria-pressed=true]");
+      if (!button) continue;
       const rect = button.getBoundingClientRect(),
         limit = bar.getBoundingClientRect();
       if (rect.left < limit.left || rect.right > limit.right)
@@ -2342,12 +2374,12 @@ function attachBoard(
       if (!node || busy) return;
       const { a, view, chip, to } = node.dataset;
       if (a === "capture-text" || a === "capture-audio") {
-        openCapture?.(ui.area || "", a === "capture-audio");
+        openCapture?.(ui.area || "", a === "capture-audio", ui.group || "");
         return;
       }
       if (
         e.detail > 0 &&
-        ["view", "plan", "area", "open", "drill", "move", "edit", "days"].includes(a) &&
+        ["view", "plan", "area", "group", "open", "drill", "move", "edit", "days"].includes(a) &&
         !win.matchMedia("(prefers-reduced-motion: reduce)").matches
       ) {
         win.requestAnimationFrame(() => {
@@ -2365,6 +2397,7 @@ function attachBoard(
       }
       const t = selected();
       if (a === "area") pickArea([null, ...categories, ""][Number(node.dataset.offset)]);
+      if (a === "group") pickArea(ui.area, node.dataset.group ?? null);
       if (a === "area-new" || a === "area-edit") manageArea(a === "area-edit" ? ui.area : null);
       if (a === "area-cancel") $("#categoryForm").hidden = true;
       if (a === "area-remove") {
@@ -2465,6 +2498,7 @@ function attachBoard(
         ui.q = "";
         ui.sort = "auto";
         ui.area = null;
+        ui.group = null;
         ui.filter = "all";
         ui.view = "list";
         ui.filters = false;
@@ -2472,7 +2506,7 @@ function attachBoard(
         render();
       }
       if (a === "close") close();
-      if (a === "capture-full") addAt(ui.area || "", false, "");
+      if (a === "capture-full") addAt(ui.area || "", false, ui.group || "");
       if (a === "hot") {
         // The row, map node or drawer that was tapped, not whatever is selected.
         const tapped = tasks.find((x) => x.id === getId(node));
@@ -2513,7 +2547,7 @@ function attachBoard(
       if (e.target.id === "capture") {
         if (quick.readOnly) return;
         const val = quick.value.trim();
-        if (val) commit(null, makeTask(latinDigits(val), { area: ui.area || "" }), "أُضيفت إلى الوارد");
+        if (val) commit(null, makeTask(latinDigits(val), here()), "أُضيفت إلى الوارد");
       } else if (e.target.id === "edit" && ui.edit) {
         const obj = Object.fromEntries(new win.FormData(e.target));
         delete obj.path;
@@ -2595,7 +2629,7 @@ function attachBoard(
   }
   const timer = win.setInterval(tick, 1000);
   const voice = bindVoice(shadow, media, {
-    create: () => voiceTask(quick.value, ui.area),
+    create: () => ({ ...voiceTask(quick.value), ...here() }),
     report: flash,
     lock: (on) => {
       quick.readOnly = on;
@@ -2615,6 +2649,7 @@ function attachBoard(
       if (!ui.drawer) {
         ui.view = "list";
         ui.area = task.area || null;
+        ui.group = task.group || null;
         ui.filter = "all";
         ui.q = "";
         ui.id = task.id;
@@ -2808,7 +2843,7 @@ function dashboard(tasks, ui, drills) {
   const pending = d.pending.slice().sort((a, b) => (a.follow || "z").localeCompare(b.follow || "z"));
   const needs = [...new Set([...d.check, ...pending])];
   return `<div class="stats">
- <div class="range"><h2>${ui.area === null ? "نظرة عامة" : esc(ui.area || "غير مصنّف")}</h2><div>${[7, 30, 90].map((n) => `<button data-a="days" data-days="${n}" aria-pressed="${days === n}">${count(n)} ${n === 7 ? "أيام" : "يوم"}</button>`).join("")}</div></div>
+ <div class="range"><h2>${ui.area === null ? "نظرة عامة" : esc(pathKey(ui.area, ui.group) || "غير مصنّف")}</h2><div>${[7, 30, 90].map((n) => `<button data-a="days" data-days="${n}" aria-pressed="${days === n}">${count(n)} ${n === 7 ? "أيام" : "يوم"}</button>`).join("")}</div></div>
  <div class="metrics">
  ${kpi("المنجَز", d.done, "CircleCheck", "#108673", gain === 0 ? "مثل الفترة السابقة" : count(Math.abs(gain)) + (gain > 0 ? " أكثر" : " أقل") + " من السابقة")}
  ${kpi("الوارد الجديد", d.added, "Inbox", "#416aca", "خلال الفترة")}
