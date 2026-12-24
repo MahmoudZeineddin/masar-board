@@ -693,7 +693,7 @@ function row(t, card = false, isSelected = false, draggable = card) {
  <button type="button" class="row-body" data-a="open">
  <span class="maincopy"><span class="title">${t.priority >= 2 ? `<span class="flag p${t.priority}" title="${levels[t.priority]}">${icon("Flag", 15)}</span>` : ""}${esc(t.title)}</span>
  ${t.next || (t.status === "waiting" && t.owner) ? `<span class="summary">${esc(t.status === "waiting" && t.owner ? "بانتظار " + t.owner : t.next)}</span>` : ""}
- <span class="meta">${audioPath(t.audio) ? `<span class="audio-label">${icon("AudioLines", 15)} صوت</span>` : ""}${t.area ? `<span>${icon("Folder", 13)}${esc(t.area)}${t.group ? " · " + esc(t.group) : ""}</span>` : ""}
+ <span class="meta">${audioPath(t.audio) ? `<span class="audio-label">${icon("AudioLines", 15)} صوت</span>` : ""}${t.area ? `<span class="where">${icon("Folder", 13)}${esc(t.area)}${t.group ? " · " + esc(t.group) : ""}</span>` : ""}
  ${d ? `<span class="${late ? "late" : ""}">${icon("CalendarDays", 13)}${d === t.follow ? "متابعة " : ""}${dateText(d)} ${d === t.due ? esc(t.time) : ""}${offsets(t).length ? icon("Bell", 13) : ""}</span>` : ""}
  ${last ? `<span>${icon("History", 13)}من ${states[last.from][0]}</span>` : ""}
  ${t.archived ? "مؤرشفة" : ""}</span>
@@ -838,6 +838,16 @@ function areaTabs(names, tasks, chosen, archived, urgent = new Set()) {
 // The second row of tabs: the sub-categories of the chosen category. null shows all of it and "" the
 // tasks that sit directly under it. A third level appears once its parent is chosen.
 const groupMatch = (t, key) => key === null || t.group === key || (!!key && !!t.group?.startsWith(key + SEP));
+// A tab's short name: no closing "(…)" and no "Prefix: " that a sibling repeats, unless two tabs would then read the same.
+function shortGroup(group, groups) {
+  const last = (g) => g.split(SEP).at(-1);
+  const short = (g) => {
+    const name = last(g).replace(/\s*\([^()]*\)$/, "") || last(g),
+      prefix = name.match(/^[^:]+:\s*(?=\S)/)?.[0];
+    return prefix && groups.some((o) => o !== g && last(o).startsWith(prefix)) ? name.slice(prefix.length) : name;
+  };
+  return groups.some((o) => o !== group && short(o) === short(group)) ? last(group) : short(group);
+}
 function groupTabs(area, tasks, chosen, archived, urgent) {
   const members = tasks.filter((t) => areaMatch(t, area)),
     rows = members.filter((t) => !!t.archived === archived),
@@ -847,7 +857,7 @@ function groupTabs(area, tasks, chosen, archived, urgent) {
   return [null, ...paths.filter((g) => !g.includes(SEP) || g.startsWith(top + SEP)), ...(members.some((t) => !t.group) ? [""] : [])]
     .map((key) => {
       const title = key === null ? "الكل" : key || "بدون فرعي";
-      return `<button type="button" class="category" data-a="group" ${key === null ? "" : `data-group="${esc(key)}"`} aria-pressed="${chosen === key}" title="${esc(title)}"><span>${esc(key?.includes(SEP) ? "› " + key.split(SEP).at(-1) : title)}</span>${key && urgent.has(pathKey(area, key)) ? `<i class="hotmark">${icon("Flag", 13)}</i>` : ""}<b>${count(rows.filter((t) => groupMatch(t, key)).length)}</b></button>`;
+      return `<button type="button" class="category" data-a="group" ${key === null ? "" : `data-group="${esc(key)}"`} aria-pressed="${chosen === key}" title="${esc(title)}"><span>${esc(key ? (key.includes(SEP) ? "› " : "") + shortGroup(key, paths) : title)}</span>${key && urgent.has(pathKey(area, key)) ? `<i class="hotmark">${icon("Flag", 13)}</i>` : ""}<b>${count(rows.filter((t) => groupMatch(t, key)).length)}</b></button>`;
     })
     .join("");
 }
@@ -1560,7 +1570,12 @@ const boardCSS =
   "\n.capture-entrypoints {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 8px;\n}\n.capture-entrypoints button {\n  min-height: 46px;\n  border: 1px solid #fff8;\n  border-radius: 8px;\n  background: #f8faf9;\n  color: #193138;\n  font-weight: 650;\n}\n.capture-entrypoints button:first-child {\n  justify-content: space-between;\n  padding: 8px 12px;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  text-align: start;\n}\n.capture-entrypoints button:last-child { width: 46px; background: #e6f0eb; }\n.capture-entrypoints button:focus-visible { outline-color: #a0e6d6; }\n" +
   // Snapping pulls the scrollbar back while the user drags it.
   ".lanes,#areaTabs,.planTabs{scroll-snap-type:none}" +
-  "#groupTabs{display:flex;gap:8px;overflow-x:auto;min-width:0;max-width:100%;padding:0 0 7px;scrollbar-width:thin;touch-action:pan-x pan-y pinch-zoom;overscroll-behavior-inline:contain}#groupTabs[hidden]{display:none}#groupTabs .category{height:33px;font-size:13px;border-radius:999px}#groupTabs .category[aria-pressed=true]{background:var(--pale);color:var(--brand);border-color:var(--brand)}#groupTabs .category[aria-pressed=true] b{color:var(--brand)}" +
+  "#groupTabs{display:flex;flex-wrap:wrap;gap:4px;padding:0 0 7px}#groupTabs[hidden]{display:none}" +
+  "#groupTabs .category{position:relative;height:26px;min-height:0;padding:0 9px;font-size:12px;font-weight:500;gap:5px;border-color:transparent;border-radius:999px;background:none;color:var(--muted)}#groupTabs .category b{font-size:11px}" +
+  "#groupTabs .category:hover{border-color:var(--line)}#groupTabs .category[aria-pressed=true]{background:var(--pale);color:var(--brand);font-weight:700}#groupTabs .category[aria-pressed=true] b{color:var(--brand)}" +
+  // Small to look at, still easy to tap.
+  "@media (any-pointer:coarse){#groupTabs{row-gap:12px;padding:4px 0 12px}#groupTabs .category{height:30px;font-size:13px}#groupTabs .category:after{content:'';position:absolute;inset:-6px -2px}}" +
+  ".incategory .where{display:none}" +
   ".subhead{margin:0;padding:14px 14px 6px;font-size:14px;color:var(--brand);border-bottom:1px solid var(--line)}" +
   ".notes.subs{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:6px 0 0;font-size:.92em}" +
   "#conflicts{margin:10px 0;padding:10px 12px;border-radius:10px;border:1px solid #c98a2b;background:#fff4df;color:#6b4300;overflow-wrap:anywhere}";
@@ -1869,11 +1884,9 @@ function attachBoard(
     const bar = $("#areaTabs"),
       offset = bar.scrollLeft;
     bar.innerHTML = areaTabs(areas, tasks, ui.area, ui.view === "archive", urgentHeads);
-    const subs = $("#groupTabs"),
-      subOffset = subs.scrollLeft;
+    const subs = $("#groupTabs");
     subs.innerHTML = ui.area ? groupTabs(ui.area, tasks, ui.group, ui.view === "archive", urgentHeads) : "";
     subs.hidden = !subs.innerHTML;
-    subs.scrollLeft = subOffset;
     const hotArea = $("#hotarea");
     hotArea.hidden = !(format.file && ui.area);
     hotArea.dataset.area = ui.area || "";
@@ -1882,7 +1895,7 @@ function attachBoard(
     bar.scrollLeft = offset;
     $('[data-a="area-edit"]').hidden = !ui.area || !!format.file;
     quick.placeholder = ui.area
-      ? "أضف فكرة إلى " + latinDigits(ui.group || ui.area) + "…"
+      ? "أضف فكرة إلى " + latinDigits(ui.group ? shortGroup(ui.group, [...categoryPaths(tasks).get(ui.area)]) : ui.area) + "…"
       : "اكتب فكرة أو أملِها بلوحة المفاتيح…";
     $("#focus").innerHTML = active
       ? `<div class="hero-label">${icon("CircleDot", 16)} أعمل الآن على</div><button data-a="open" data-id="${active.id}" class="focus-title">${esc(active.title)} ${icon("ChevronLeft", 17)}</button>`
@@ -1934,12 +1947,14 @@ function attachBoard(
         ? '<button type="button" class="more" data-a="more">عرض المزيد (' + count(list.length - ui.limit) + ")</button>"
         : "");
     const subhead = (t, i) =>
-      grouped && t.group && t.group !== rows[i - 1]?.group
+      grouped && t.group && t.group !== ui.group && t.group !== rows[i - 1]?.group
         ? '<h3 class="subhead">' + esc(t.group) + " · " + count(rows.filter((r) => r.group === t.group).length) + headFlag(ui.area, t.group) + "</h3>"
         : "";
     const lastList = $(".list")?.scrollTop || 0,
       container = $("#body"),
       lastScroll = $(".lanes")?.scrollLeft || 0;
+    // The tabs and the headings already say where these rows belong.
+    container.classList.toggle("incategory", !!(grouped || ui.group));
     const split = !small && showChips && rows.length > 0;
     if (!ui.drawer && !rows.some((t) => t.id === ui.id)) ui.id = rows[0]?.id || null;
     if (ui.view === "stats") {
@@ -2084,9 +2099,9 @@ function attachBoard(
     $("#categoryForm").hidden = true;
     render();
     if ($(".list")) $(".list").scrollTop = 0;
-    for (const bar of [$("#areaTabs"), $("#groupTabs")]) {
-      const button = bar.querySelector("[aria-pressed=true]");
-      if (!button) continue;
+    const bar = $("#areaTabs"),
+      button = bar.querySelector("[aria-pressed=true]");
+    if (button) {
       const rect = button.getBoundingClientRect(),
         limit = bar.getBoundingClientRect();
       if (rect.left < limit.left || rect.right > limit.right)
